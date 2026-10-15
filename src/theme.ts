@@ -91,6 +91,32 @@ export const radius = {
   input: 9,
 } as const;
 
+/**
+ * Apple's continuous corner (the squircle): the curve eases into the straight edge instead
+ * of meeting it at a tangent, so a card reads as one soft object rather than a box with
+ * rounded-off corners. Spread it next to every borderRadius on a rectangle. iOS draws it;
+ * Android and web ignore the key and keep a circular corner, which is the platform's own look.
+ * Never on a circle (avatars, dots, knobs): there it only flattens the round.
+ */
+export const squircle = { borderCurve: 'continuous' } as const;
+
+/**
+ * One motion language for the whole app, read by Reanimated's CSS transitions and
+ * animations. Things answer a finger inside two frames and settle slowly; nothing bounces,
+ * because an overshoot on an ordinary state change reads as a toy, not an instrument.
+ */
+export const motion = {
+  /** Finger down. Short enough that the card is already moving as the touch lands. */
+  press: 90,
+  /** Finger up, a switch flipping, a selection moving. */
+  settle: 320,
+  /** A card arriving with data. */
+  enter: 420,
+  /** Gap between cards arriving in a list; capped so a long list is not a slow reveal. */
+  stagger: 40,
+  staggerMax: 6,
+} as const;
+
 export const space = (n: number) => n * 4;
 
 /** Every icon in the app comes from Ionicons, which ships with @expo/vector-icons and
@@ -143,12 +169,16 @@ export const typesOf = (x: { type: SessionType; types?: SessionType[] }): Sessio
  * ponytail: add expo-font + the woff2 files the day a screenshot looks wrong, not before.
  */
 export const type = {
-  display: { fontSize: 26, fontWeight: '800' as const, letterSpacing: 0.4 },
-  title: { fontSize: 17, fontWeight: '700' as const, letterSpacing: 0.2 },
+  // Large type tracks tighter, small type looser: the system faces are drawn that way, and
+  // positive tracking on a 26pt headline is what makes it look typed rather than set.
+  display: { fontSize: 26, fontWeight: '800' as const, letterSpacing: -0.5 },
+  title: { fontSize: 17, fontWeight: '700' as const, letterSpacing: -0.2 },
+  /** Section headers only, the grouped-list label above a run of rows. Not a decoration
+   *  over every heading, and not wide-tracked: 0.6 is enough for caps to breathe. */
   eyebrow: {
-    fontSize: 11,
-    fontWeight: '700' as const,
-    letterSpacing: 1.6,
+    fontSize: 12,
+    fontWeight: '600' as const,
+    letterSpacing: 0.6,
     textTransform: 'uppercase' as const,
     color: color.textFaint,
   },
@@ -183,6 +213,5 @@ export const bubbleColor = (key?: string): string =>
 /** Avatar tint per role — matches the preview's .av.coach / .parent / .player. */
 export const roleTint = {
   coach: { bg: color.goldTint, fg: color.goldHot, border: color.gold },
-  parent: { bg: color.blueTint, fg: color.courtBlue, border: color.courtBlue },
   player: { bg: 'rgba(244,241,234,0.12)', fg: color.chalk, border: color.chalk2 },
 } as const;

@@ -18,7 +18,7 @@ import {
 } from '../../src/data';
 import type { WorkoutBlock, WorkoutKind, WorkoutTemplate } from '../../src/types';
 import { Body, Button, Card, Empty, Eyebrow, GhostButton, Screen, Segmented, Stepper, TypeChip } from '../../src/ui';
-import { SESSION_TYPES, color, radius, semantic, type, typesOf, type SessionType } from '../../src/theme';
+import { SESSION_TYPES, color, radius, semantic, type, typesOf, type SessionType, squircle } from '../../src/theme';
 
 /** What a new block starts on. A coach writes far more "ten serves to the T" than
  *  "four minutes of", so reps is the default and time is the deliberate choice. */
@@ -77,9 +77,10 @@ export default function Builder() {
               No workouts yet.{'\n'}The first one takes about a minute.
             </Empty>
           )}
-          {templates?.map((t) => (
+          {templates?.map((t, i) => (
             <TemplateCard
               key={t.id}
+              index={i}
               template={t}
               onEdit={() => setDraft(toDraft(t))}
               onDuplicate={() => setDraft({ ...toDraft(t), id: '', name: `${t.name} copy` })}
@@ -97,18 +98,20 @@ export default function Builder() {
 // --- the list ---------------------------------------------------------------
 
 function TemplateCard({
+  index,
   template,
   onEdit,
   onDuplicate,
   onSchedule,
 }: {
+  index: number;
   template: WorkoutTemplate;
   onEdit: () => void;
   onDuplicate: () => void;
   onSchedule: () => void;
 }) {
   return (
-    <Card>
+    <Card index={index}>
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={`Edit ${template.name}`}
@@ -594,7 +597,7 @@ function IconBtn({
 
 const s = StyleSheet.create({
   tplHead: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 44 },
-  tplName: { fontSize: 16, fontWeight: '800', color: color.chalk },
+  tplName: { fontSize: 16, fontWeight: '700', letterSpacing: -0.2, color: color.chalk },
   tplMetaRow: { flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' },
   tplMeta: { fontSize: 12, color: color.textDim },
   tplBlocks: {
@@ -612,9 +615,9 @@ const s = StyleSheet.create({
   editorTitle: { fontSize: 20, fontWeight: '900', color: color.chalk, letterSpacing: -0.3 },
 
   label: {
-    fontSize: 11,
-    fontWeight: '800',
-    letterSpacing: 1.4,
+    fontSize: 12,
+    fontWeight: '600',
+    letterSpacing: 0.6,
     textTransform: 'uppercase',
     color: color.textFaint,
     marginBottom: 6,
@@ -625,6 +628,7 @@ const s = StyleSheet.create({
     borderWidth: 1,
     borderColor: semantic.borderStrong,
     borderRadius: radius.input,
+    ...squircle,
     color: color.chalk,
     fontSize: 16,
     minHeight: 48,
@@ -644,6 +648,7 @@ const s = StyleSheet.create({
     minHeight: 64,
     paddingHorizontal: 4,
     borderRadius: radius.card,
+    ...squircle,
     borderWidth: 1,
     borderColor: semantic.borderStrong,
     backgroundColor: semantic.surfaceInput,
@@ -659,6 +664,7 @@ const s = StyleSheet.create({
     borderWidth: 1,
     borderColor: semantic.border,
     borderRadius: radius.card,
+    ...squircle,
     padding: 10,
     marginBottom: 8,
   },
@@ -686,7 +692,7 @@ const s = StyleSheet.create({
     marginTop: 6,
   },
   blockTools: { flexDirection: 'row', gap: 2 },
-  iconBtn: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center', borderRadius: radius.chip },
+  iconBtn: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center', borderRadius: radius.chip, ...squircle },
 
   error: { marginTop: 14, color: color.danger, fontSize: 13.5, lineHeight: 19 },
   hint: { ...type.meta, marginTop: 10, lineHeight: 17 },

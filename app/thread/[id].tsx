@@ -15,14 +15,13 @@ import { KeyboardStickyView, useReanimatedKeyboardAnimation } from 'react-native
 import { doc, onSnapshot } from 'firebase/firestore';
 import { db } from '../../src/firebase';
 import { useSession, useNames } from '../../src/session';
-import { canPostIn, isAdult, sendMessage, subscribeMessages } from '../../src/data';
+import { canPostIn, sendMessage, subscribeMessages } from '../../src/data';
 import type { Athlete, Message, Thread } from '../../src/types';
-import { Banner } from '../../src/ui';
-import { bubbleColor, color, radius, semantic, type } from '../../src/theme';
+import { bubbleColor, color, radius, semantic, type, squircle } from '../../src/theme';
 
 export default function ThreadScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
-  const { user, role, athlete, athletesById, consent, prefs } = useSession();
+  const { user, role, athlete, athletesById, prefs } = useSession();
   const [thread, setThread] = useState<Thread | null>(null);
   const names = useNames(thread?.athleteId);
   const insets = useSafeAreaInsets();
@@ -40,8 +39,6 @@ export default function ThreadScreen() {
   // The athlete this THREAD is about, which for a coach with more than one on the
   // roster is not the same as "the" athlete on the session.
   const threadAthlete = (thread && athletesById[thread.athleteId]) ?? athlete;
-  // An adult player is their own guardian: no parent reads this, and no parent grants consent.
-  const adultThread = isAdult(threadAthlete);
   const [messages, setMessages] = useState<Message[]>([]);
   const [draft, setDraft] = useState('');
   const [sending, setSending] = useState(false);
@@ -62,19 +59,12 @@ export default function ThreadScreen() {
   // The account's own bubble colour, picked on the You tab. Everyone else's stays
   // the neutral card, so a thread never turns into two people shouting in colour.
   const mineBg = bubbleColor(prefs.chatColor);
-  const monitoring = !!thread && !!user && !thread.participants.includes(user.uid);
   // A coach who claimed the role after this thread was opened can read it (the rules let
-  // any coach) but is not on its participant list, and threads are immutable. They are not
-  // "monitoring" anyone; they just cannot post here.
-  const lateCoach = monitoring && role === 'coach';
+  // any coach) but is not on its participant list, and threads are immutable, so they
+  // cannot post here.
+  const lateCoach = !!thread && !!user && role === 'coach' && !thread.participants.includes(user.uid);
   const canPost = !!thread && !!user && canPostIn(thread, user.uid, threadAthlete);
-  const title = monitoring
-    ? `Coach ↔ ${names.player.split(' ')[0]}`
-    : role === 'coach'
-      ? thread?.kind === 'coach-player'
-        ? names.player
-        : names.parent
-      : names.coach;
+  const title = role === 'coach' ? names.player : names.coach;
 
   async function send() {
     const text = draft.trim();
@@ -100,8 +90,8 @@ export default function ThreadScreen() {
         options={{
           title,
           // The coach schedules from inside the conversation, because that is where he
-          // decides to. Everyone else has no profile to open: a family sees one athlete,
-          // their own, and the calendar tab already shows them everything about them.
+          // decides to. A player has no profile to open: they see one athlete, their
+          // own, and the calendar tab already shows them everything about them.
           headerRight:
             role === 'coach' && thread?.athleteId
               ? () => (
@@ -130,28 +120,13 @@ export default function ThreadScreen() {
         // Send without dismissing first: a tap on the button while the keyboard is
         // open would otherwise be swallowed closing it.
         keyboardShouldPersistTaps="handled"
-        ListHeaderComponent={
-          <View>
-            {monitoring && !lateCoach && (
-              <Banner tone="watch" title="Monitored thread">
-                Read-only for you. {names.player.split(' ')[0]} and {names.coach} both know you can
-                see it.
-              </Banner>
-            )}
-            {role === 'player' && consent && !adultThread && (
-              <Banner tone="watch" title="Your parent can see this conversation">
-                {names.parent.split(' ')[0]} reads every message here.
-              </Banner>
-            )}
-          </View>
-        }
         renderItem={({ item, index }) => (
           <Bubble
             message={item}
             previous={messages[index - 1]}
             mine={item.senderUid === user?.uid}
             mineBg={mineBg}
-            showAuthor={monitoring || role === 'coach'}
+            showAuthor={role === 'coach'}
             athlete={threadAthlete}
             names={names}
           />
@@ -176,7 +151,7 @@ export default function ThreadScreen() {
         {/*
           The conversation is where a session gets agreed, so it is where the calendar
           should be one tap away. The coach lands on the scheduler with this athlete
-          already chosen; a family cannot write events, so theirs opens the calendar.
+          already chosen; a player cannot write events, so theirs opens the calendar.
         */}
         <Pressable
           accessibilityRole="button"
@@ -227,11 +202,7 @@ export default function ThreadScreen() {
             <Text style={s.lockText}>
               {lateCoach
                 ? 'Read-only. This thread was opened before you became a coach, so only the coaches on it can post.'
-                : monitoring
-                  ? `Read-only. To reach ${names.coach}, use your own thread with them.`
-                  : adultThread
-                    ? 'Messaging is not on yet. Close the app and open it again to try once more.'
-                    : `Locked until ${names.parent.split(' ')[0]} grants training consent.`}
+                : 'Messaging is not on yet. Close the app and open it again to try once more.'}
             </Text>
           </View>
         )}
@@ -255,18 +226,13 @@ function Bubble({
   mineBg: string;
   showAuthor: boolean;
   athlete: Athlete | null;
-  names: { coach: string; parent: string; player: string };
+  names: { coach: string; player: string };
 }) {
   const d = message.createdAt?.toDate?.();
   const prevD = previous?.createdAt?.toDate?.();
   const newDay = d && (!prevD || prevD.toDateString() !== d.toDateString());
 
-  const who =
-    message.senderUid === athlete?.playerUid
-      ? names.player.split(' ')[0]
-      : message.senderUid === athlete?.guardianUid
-        ? names.parent.split(' ')[0]
-        : names.coach;
+  const who = message.senderUid === athlete?.playerUid ? names.player.split(' ')[0] : names.coach;
 
   return (
     <View>
@@ -297,14 +263,14 @@ const s = StyleSheet.create({
 
   daySep: {
     alignSelf: 'center',
-    fontSize: 11,
-    fontWeight: '700',
-    letterSpacing: 1,
+    fontSize: 12,
+    fontWeight: '600',
+    letterSpacing: 0.6,
     textTransform: 'uppercase',
     color: color.textFaint,
     marginVertical: 14,
   },
-  bubble: { maxWidth: '84%', borderRadius: 16, paddingHorizontal: 13, paddingVertical: 10, marginBottom: 8 },
+  bubble: { maxWidth: '84%', borderRadius: 16, ...squircle, paddingHorizontal: 13, paddingVertical: 10, marginBottom: 8 },
   // The background is painted at render time from the account's pick; this is the
   // fallback for anyone who has never opened the picker.
   mine: { alignSelf: 'flex-end', backgroundColor: color.goldDeep, borderBottomRightRadius: 5 },
@@ -349,6 +315,7 @@ const s = StyleSheet.create({
     borderWidth: 1,
     borderColor: semantic.borderStrong,
     borderRadius: radius.pill,
+    ...squircle,
     paddingHorizontal: 16,
     paddingTop: 12,
     paddingBottom: 12,

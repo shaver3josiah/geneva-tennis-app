@@ -22,7 +22,7 @@ import { useMatchAccess } from '../../../src/match/useMatchAccess';
 import { emailWithFile, shareBase64, XLSX_MIME } from '../../../src/exporter';
 import type { Match, TeamSettings } from '../../../src/types';
 import { Body, GhostButton, Loading } from '../../../src/ui';
-import { color, radius, semantic } from '../../../src/theme';
+import { color, radius, semantic, squircle } from '../../../src/theme';
 
 /** The tracker page ships inside the binary, built from tracker/ by scripts/build-tracker.mjs. */
 const TRACKER_ID = 'builtin-match-tracker';
@@ -401,6 +401,7 @@ const s = StyleSheet.create({
     minHeight: 34,
     paddingHorizontal: 12,
     borderRadius: radius.pill,
+    ...squircle,
     borderWidth: 1,
     backgroundColor: color.inkLift,
   },
@@ -423,6 +424,7 @@ const s = StyleSheet.create({
     borderWidth: 1,
     borderColor: color.danger,
     borderRadius: radius.cardLg,
+    ...squircle,
     padding: 16,
   },
   confirmTitle: { fontSize: 16, fontWeight: '800', color: color.chalk },

@@ -102,7 +102,7 @@ jobs:
           EXPO_NO_GIT_STATUS: '1'
         run: npx expo prebuild --platform android --no-clean
 
-      # plugins/with-play-manifest.js makes the camera and the microphone OPTIONAL and
+      # plugins/with-play-manifest.js makes the camera OPTIONAL and
       # drops the template's unused "draw over other apps" permission. Both only matter
       # on Play, and both are invisible if the plugin silently stops matching a future
       # Expo template: the build stays green and the listing quietly loses every device
@@ -111,13 +111,13 @@ jobs:
         run: |
           set -euo pipefail
           M=android/app/src/main/AndroidManifest.xml
-          for f in android.hardware.camera android.hardware.camera.autofocus android.hardware.microphone; do
+          for f in android.hardware.camera android.hardware.camera.autofocus; do
             grep -qE "uses-feature android:name=\"$f\" android:required=\"false\"" "$M" || {
               echo "::error::$f is not declared optional in $M -- plugins/with-play-manifest.js did not apply. Play would filter every device without it off the listing."; exit 1; }
           done
           grep -q 'SYSTEM_ALERT_WINDOW' "$M" && {
             echo "::error::SYSTEM_ALERT_WINDOW is back in the release manifest. Play asks a developer to justify it and this app has no floating window."; exit 1; } || true
-          echo "manifest ok: camera, autofocus and microphone are optional; no overlay permission"
+          echo "manifest ok: camera and autofocus are optional; no overlay permission"
 
       # app.json pins android.versionCode to 1, so prebuild stamps every build as
       # versionCode 1. Android refuses to install an APK over an installed one with the

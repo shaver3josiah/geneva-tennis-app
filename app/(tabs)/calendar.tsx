@@ -19,7 +19,7 @@ import { useSession } from '../../src/session';
 import { deleteEvent, moveEvent, pasteEvents, subscribeEvents } from '../../src/data';
 import type { SessionEvent } from '../../src/types';
 import { Empty, Eyebrow, GhostButton } from '../../src/ui';
-import { SESSION_TYPES, color, radius, semantic, type, typesOf } from '../../src/theme';
+import { SESSION_TYPES, color, radius, semantic, type, typesOf, squircle } from '../../src/theme';
 
 const DOW = ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'];
 const sameDay = (a: Date, b: Date) =>
@@ -79,7 +79,12 @@ export default function CalendarScreen() {
   const visible = useMemo(
     () =>
       (events ?? []).filter(
-        (e) => filter === 'all' || e.athleteId === filter || e.athleteIds?.includes(filter)
+        // A team event is on every player's calendar, so it is under every chip too.
+        (e) =>
+          filter === 'all' ||
+          e.audience === 'team' ||
+          e.athleteId === filter ||
+          e.athleteIds?.includes(filter)
       ),
     [events, filter]
   );
@@ -173,7 +178,7 @@ export default function CalendarScreen() {
 
   const roster = Object.values(athletesById);
   const namesOn = (e: SessionEvent) =>
-    (e.athleteIds ?? [e.athleteId])
+    (e.athleteIds ?? (e.athleteId ? [e.athleteId] : []))
       .map((id) => athletesById[id]?.playerName)
       .filter((n): n is string => !!n);
 
@@ -315,6 +320,12 @@ export default function CalendarScreen() {
               })
             }
           />
+          <GhostButton label="Plan practices" icon="repeat-outline" onPress={() => router.push('/practice-plan')} />
+          <GhostButton
+            label="Schedule a match"
+            icon="tennisball-outline"
+            onPress={() => router.push('/match/schedule')}
+          />
           <GhostButton
             label="Copy day"
             icon="copy-outline"
@@ -349,12 +360,15 @@ export default function CalendarScreen() {
           cellRects={cellRects}
           hoverDay={hoverDay}
           // The coach opens a session to change it. Everyone else opens it to do it.
+          // A fixture's lines, lineup and scores live on the Matches tab.
           onOpen={() =>
-            router.push(
-              isCoach
-                ? { pathname: '/schedule', params: { eventId: e.id } }
-                : { pathname: '/train/[id]', params: { id: e.id } }
-            )
+            e.fixtureId
+              ? router.navigate('/matches')
+              : router.push(
+                  isCoach
+                    ? { pathname: '/schedule', params: { eventId: e.id } }
+                    : { pathname: '/train/[id]', params: { id: e.id } }
+                )
           }
           onCopy={() => {
             setClipboard({ from: selected, events: [e] });
@@ -662,13 +676,15 @@ function SessionCard({
                 {event.timeLabel || d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}
               </Text>
               {event.durationMin ? <Text style={s.evDur}>{event.durationMin} min</Text> : null}
-              {event.kind === 'coached' ? (
+              {event.kind === 'coached' || event.audience === 'team' ? (
                 <View style={s.coached}>
                   <Ionicons name="people-outline" size={11} color={color.courtBlue} />
                   <Text style={s.coachedText}>
-                    {(event.athleteIds?.length ?? 1) > 1
-                      ? `Coached, ${event.athleteIds?.length} players`
-                      : 'Coached'}
+                    {event.audience === 'team'
+                      ? 'Whole team'
+                      : (event.athleteIds?.length ?? 1) > 1
+                        ? `Coached, ${event.athleteIds?.length} players`
+                        : 'Coached'}
                   </Text>
                 </View>
               ) : null}
@@ -781,7 +797,7 @@ const s = StyleSheet.create({
   calHead: { flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 12 },
   month: { fontSize: 24, fontWeight: '900', color: color.chalk, letterSpacing: -0.4 },
   year: { fontSize: 13, fontWeight: '700', color: color.textDim, marginTop: 1 },
-  navBtn: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center', borderRadius: radius.chip },
+  navBtn: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center', borderRadius: radius.chip, ...squircle },
 
   filterRow: { gap: 6, paddingBottom: 12 },
   filter: {
@@ -789,6 +805,7 @@ const s = StyleSheet.create({
     justifyContent: 'center',
     paddingHorizontal: 14,
     borderRadius: radius.pill,
+    ...squircle,
     borderWidth: 1,
     borderColor: semantic.borderStrong,
     backgroundColor: semantic.surfaceCard,
@@ -811,6 +828,7 @@ const s = StyleSheet.create({
     width: `${100 / 7}%`,
     aspectRatio: 0.84,
     borderRadius: radius.chip,
+    ...squircle,
     borderWidth: 1,
     borderColor: 'transparent',
   },
@@ -842,6 +860,7 @@ const s = StyleSheet.create({
     borderWidth: 1,
     borderColor: semantic.borderStrong,
     borderRadius: radius.pill,
+    ...squircle,
   },
   todayLink: { fontSize: 13, fontWeight: '700', color: color.goldHot },
   dayTools: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 14 },
@@ -854,6 +873,7 @@ const s = StyleSheet.create({
     borderWidth: 1,
     borderColor: color.blueLine,
     borderRadius: radius.card,
+    ...squircle,
     paddingVertical: 10,
     paddingLeft: 12,
     paddingRight: 4,
@@ -867,12 +887,14 @@ const s = StyleSheet.create({
     borderWidth: 1,
     borderColor: semantic.borderStrong,
     borderRadius: radius.card,
+    ...squircle,
     marginBottom: 8,
   },
   // An offset and a real blur, so the card reads as lifted off the page rather than
   // ringed. A zero-offset glow is decoration; this is depth.
   evHeld: {
     borderRadius: radius.card,
+    ...squircle,
     borderWidth: 1,
     borderColor: color.courtBlue,
     backgroundColor: color.inkHover,
@@ -883,6 +905,7 @@ const s = StyleSheet.create({
     width: 34,
     height: 34,
     borderRadius: radius.chip,
+    ...squircle,
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',

@@ -12,11 +12,17 @@ const S = {
   match: { id: 'local-' + Date.now().toString(36), title: 'Practice match', names: ['Geneva', 'Opponent'], formatId: 'college', format: null, firstServer: 0, nearAtStart: 0, date: today() },
   score: null, points: [], alerts: [], cur: null, pending: null,
   cam: null, calib: [], calibrating: false,
-  sim: null, det: new BallDetector(), trk: new BallTracker(), pose: new PoseManager(), sm: [new LmSmoother(), new LmSmoother()],
+  sim: null, ball: new BallPipeline(), pose: new PoseManager(), sm: [new LmSmoother(), new LmSmoother()],
   formBuf: [[], []], clips: new ClipStore(), lastLm: [null, null], lastShot: null, truthCmp: [],
   bounces: [], unsent: [], removed: [], lastSyncAt: 0, syncState: 'idle', sheets: { url: '', token: '' },
   autoConfirm: true, units: 'mph', fps: 0, frames: 0, fpsAt: 0, simAcc: 0, lastTs: 0, liveEv: null, dirty: true,
+  // camera scoring (hits and bounces into points), the reconciler (points into the score the
+  // players are playing) and the near player's shirt (who is at the camera end)
+  ump: new Umpire(), rc: null, dets: [], reid: new PlayerReId(), look: null, readjusted: 0, asked: 0, serves: new ServeWatch(),
 };
+// the demo's detector and image tracker are the pipeline's own, so the overlay and the shot
+// measurement read one ball history whichever mode is on
+S.det = S.ball.det; S.trk = S.ball.trk;
 try { const saved = JSON.parse(localStorage.getItem('gt_sheets') || '{}'); S.sheets = { url: saved.url || '', token: saved.token || '' }; } catch {}
 
 const view = $('view'), overlay = $('overlay'), video = $('video');
@@ -26,6 +32,63 @@ view.width = overlay.width = W; view.height = overlay.height = H;
 const vctx = view.getContext('2d', { willReadFrequently: true }), octx = overlay.getContext('2d');
 const det = document.createElement('canvas'); det.width = DW; det.height = DH;
 const dctx = det.getContext('2d', { willReadFrequently: true });
+/**
+ * The half-size frame the ball detector reads, straight off the GPU: the video drawn into a small
+ * WebGL framebuffer and read back (~3 ms on a laptop), where drawing it into a CPU canvas cost
+ * ~24 ms (the whole frame came back from the decoder before it was scaled). The 2-D canvas is
+ * the fallback where WebGL2 is missing or its context was lost.
+ *
+ * Each output pixel AVERAGES the camera pixels under it. A phone's 1080p stream is 3x the half-size
+ * copy, and one bilinear tap read one camera pixel in nine: a 2 px far ball was simply not there
+ * in most frames (the 720p test video, 2:1, never showed it). highp, because phone GPUs run mediump
+ * as 16-bit floats, which misplaces a tap by up to a texel across a 1920-wide texture.
+ *
+ * With band (see farBand) the far half of the court comes back too, at the camera's own resolution,
+ * in the rows under the half-size copy. Returns { img, band }.
+ */
+const grab = (() => {
+  dctx.imageSmoothingQuality = 'high';   // the fallback averages too, where the browser can
+  const viaCanvas = (src) => { dctx.drawImage(src, 0, 0, DW, DH); return { img: dctx.getImageData(0, 0, DW, DH), band: null }; };
+  const c = document.createElement('canvas'); c.width = DW; c.height = DH;
+  const gl = c.getContext('webgl2', { antialias: false, depth: false, preserveDrawingBuffer: false });
+  if (!gl) return viaCanvas;
+  const sh = (type, src) => { const x = gl.createShader(type); gl.shaderSource(x, src); gl.compileShader(x); return x; };
+  const pr = gl.createProgram();
+  // uv.y = 0 at the framebuffer's first row, which readPixels returns first: the rows come back top-down.
+  // r: the part of the video drawn (uv x, y, w, h); n x n bilinear taps, st apart, cover each output pixel.
+  gl.attachShader(pr, sh(gl.VERTEX_SHADER, '#version 300 es\nuniform vec4 r; in vec2 p; out vec2 uv; void main() { uv = r.xy + (p * 0.5 + 0.5) * r.zw; gl_Position = vec4(p, 0.0, 1.0); }'));
+  gl.attachShader(pr, sh(gl.FRAGMENT_SHADER, '#version 300 es\nprecision highp float; uniform sampler2D t; uniform vec2 st; uniform int n; in vec2 uv; out vec4 o;\nvoid main() { vec4 a = vec4(0.0); float c = 0.5 * float(n - 1); for (int i = 0; i < n; i++) for (int j = 0; j < n; j++) a += texture(t, uv + (vec2(float(i), float(j)) - c) * st); o = a / float(n * n); }'));
+  gl.linkProgram(pr);
+  if (!gl.getProgramParameter(pr, gl.LINK_STATUS)) { console.warn('[gt] frame shader', gl.getProgramInfoLog(pr)); return viaCanvas; }
+  gl.useProgram(pr);
+  const U = { r: gl.getUniformLocation(pr, 'r'), st: gl.getUniformLocation(pr, 'st'), n: gl.getUniformLocation(pr, 'n') };
+  gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
+  const loc = gl.getAttribLocation(pr, 'p'); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+  gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
+  for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
+  const img = { width: DW, height: DH, data: new Uint8Array(DW * DH * 4) };
+  let bandData = null;
+  // one rectangle of the video into ow x oh pixels at framebuffer row y0; a bilinear tap averages
+  // 2 x 2 camera pixels, so n taps a side cover a footprint of up to 2n
+  const pass = (r, ow, oh, y0, tw, th) => {
+    const n = Math.min(4, Math.max(1, Math.ceil(Math.max((r[2] * tw) / ow, (r[3] * th) / oh) / 2)));
+    gl.viewport(0, y0, ow, oh); gl.uniform4f(U.r, r[0], r[1], r[2], r[3]); gl.uniform2f(U.st, r[2] / ow / n, r[3] / oh / n); gl.uniform1i(U.n, n);
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+  };
+  return (src, band = null) => {
+    if (gl.isContextLost()) return viaCanvas(src);
+    const tw = src.videoWidth || src.width, th = src.videoHeight || src.height, bw = band ? band.w : 0, bh = band ? band.h : 0;
+    if (c.width !== Math.max(DW, bw) || c.height !== DH + bh) { c.width = Math.max(DW, bw); c.height = DH + bh; }
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, src);
+    pass([0, 0, 1, 1], DW, DH, 0, tw, th);
+    if (band) pass([band.x0 / W, band.y0 / H, bw / band.s / W, bh / band.s / H], bw, bh, DH, tw, th);
+    gl.readPixels(0, 0, DW, DH, gl.RGBA, gl.UNSIGNED_BYTE, img.data);
+    if (!band) return { img, band: null };
+    if (bandData?.length !== bw * bh * 4) bandData = new Uint8Array(bw * bh * 4);
+    gl.readPixels(0, DH, bw, bh, gl.RGBA, gl.UNSIGNED_BYTE, bandData);
+    return { img, band: { img: { width: bw, height: bh, data: bandData }, x0: band.x0, y0: band.y0, s: band.s } };
+  };
+})();
 
 function post(msg) { if (IN_APP) window.ReactNativeWebView.postMessage(JSON.stringify(msg)); }
 function formatOf(id) { return (FORMATS.find((f) => f.id === id) || FORMATS[0]).format; }
@@ -58,20 +121,23 @@ function startSheet() {
     <div class="two"><div class="field"><label for="fmt">Format</label><select id="fmt">${fm.map((f) => `<option value="${f.id}" ${f.id === m.formatId ? 'selected' : ''}>${esc(f.label)}</option>`).join('')}</select></div>
       <div class="field"><label>Serving first</label><div class="seg" id="segSrv"><button data-v="0" aria-pressed="${m.firstServer === 0}">${esc(m.names[0])}</button><button data-v="1" aria-pressed="${m.firstServer === 1}">${esc(m.names[1])}</button></div></div></div>
     <div class="two"><div class="field"><label>On the camera end first</label><div class="seg" id="segNear"><button data-v="0" aria-pressed="${m.nearAtStart === 0}">${esc(m.names[0])}</button><button data-v="1" aria-pressed="${m.nearAtStart === 1}">${esc(m.names[1])}</button></div></div>
-      <div class="field"><label for="camSel">Camera</label><select id="camSel"><option value="">Widest back camera (0.5x)</option></select></div></div>
-    <p class="note">Mount: back fence, arm's reach above head, about 3 m (10 ft) behind the baseline, landscape, 0.5x. Video never leaves the phone.</p>
+      <div class="field"><label for="camSel">Camera</label><select id="camSel"><option value="">Widest back camera (0.5x)</option><option value="std">Standard lens (1x): fence 6 m+ back</option></select></div></div>
+    <div class="two"><div class="field"><label>Between points</label><div class="seg" id="segPace"><button data-v="match" aria-pressed="${m.pace !== 'quick'}">Match pace</button><button data-v="quick" aria-pressed="${m.pace === 'quick'}">Quick play</button></div></div></div>
+    <p class="note">Between points: Match pace waits out 6 s of quiet before it calls a point over (a dual match rests 10-25 s); Quick play, 3 s, for practice games played straight on. Mount on the back fence, centred, landscape, as high as you can: a pole clamp at 3-4 m makes far calls up to 1.7x sharper. Fence 6 m (20 ft) or more behind the baseline: choose the Standard lens (1x), about 2x sharper at the far end. Closer than that, 0.5x so the near corners fit. Video never leaves the phone.</p>
+    <p class="note"><b>Setup:</b> fix the phone to the back fence, not in your hand, behind the baseline with the whole court in view.</p>
     <div class="row2" style="margin-top:14px"><button class="btn gold wide" id="goBtn">Start</button></div>
   </div>`;
   $('startModal').hidden = false;
   let mode = IN_APP ? 'camera' : 'demo';
   $('startModal').querySelectorAll('.mode').forEach((b) => (b.onclick = () => { mode = b.dataset.mode; $('startModal').querySelectorAll('.mode').forEach((x) => x.setAttribute('aria-pressed', x === b)); }));
-  for (const id of ['segSrv', 'segNear']) $(id).querySelectorAll('button').forEach((b) => (b.onclick = () => $(id).querySelectorAll('button').forEach((x) => x.setAttribute('aria-pressed', x === b))));
+  for (const id of ['segSrv', 'segNear', 'segPace']) $(id).querySelectorAll('button').forEach((b) => (b.onclick = () => $(id).querySelectorAll('button').forEach((x) => x.setAttribute('aria-pressed', x === b))));
   listCameras();
   $('goBtn').onclick = async () => {
     m.names = [$('nm0').value.trim() || 'Geneva', $('nm1').value.trim() || 'Opponent'];
     m.formatId = $('fmt').value; m.format = formatOf(m.formatId);
     m.firstServer = +$('segSrv').querySelector('[aria-pressed="true"]').dataset.v;
     m.nearAtStart = +$('segNear').querySelector('[aria-pressed="true"]').dataset.v;
+    m.pace = $('segPace').querySelector('[aria-pressed="true"]').dataset.v;
     if (!IN_APP && m.title === 'Practice match') m.title = `${m.names[0]} vs ${m.names[1]}`;
     $('startModal').hidden = true;
     await begin(mode);
@@ -87,26 +153,28 @@ async function listCameras() {
 
 async function begin(mode) {
   S.mode = mode; S.running = true;
-  if (!S.score) S.score = MatchScore.replay(S.match.format, S.match.firstServer, S.points.map((p) => p.winner), S.match.nearAtStart);
+  if (!S.rc) resetDetections(); else S.ump = newUmpire();
   $('stage').dataset.src = mode;
   setChip('chipSrc', { demo: 'Demo match', camera: 'Live camera', video: 'Video', chart: 'Charting' }[mode], 'on');
-  S.det.reset(); S.trk.reset(); newPoint();
+  S.ball.reset(); newPoint();
   if (mode === 'demo') {
     S.cam = defaultCamera(W, H);
     S.sim = new DemoMatch({ seed: 11, firstServer: S.match.firstServer, nearAtStart: S.match.nearAtStart, format: S.match.format, names: S.match.names });
-    S.sim.score = S.score;            // the demo plays on the tracker's own scoreboard
+    // The simulation plays on its own, true scoreboard; the tracker keeps its own from what the
+    // camera sees. The two can disagree, and the Live tab says when they do.
     S.autoConfirm = true;
     setChip('chipPose', 'Pose: simulated', 'on');
     toast('Demo match', 'Tracking runs on the rendered pixels. Tap Fast-forward to build up a match.', [], 4200);
   } else if (mode === 'camera') {
     S.autoConfirm = false;
-    try { await startCamera(); } catch (e) { toast('Camera did not start', e.name === 'NotAllowedError' ? 'Allow camera access for this app in Settings.' : (e.message || String(e)), [], 7000); }
+    vctx.clearRect(0, 0, W, H);   // the <video> under it is the picture now
+    try { await startCamera(); watchFrames(); } catch (e) { toast('Camera did not start', e.name === 'NotAllowedError' ? 'Allow camera access for this app in Settings.' : (e.message || String(e)), [], 7000); }
     loadPose();
     beginCalibration();
   } else if (mode === 'video') {
     S.autoConfirm = false;
     const inp = document.createElement('input'); inp.type = 'file'; inp.accept = 'video/*';
-    inp.onchange = async () => { const f = inp.files[0]; if (!f) return; video.srcObject = null; video.src = URL.createObjectURL(f); video.loop = false; video.muted = true; await video.play().catch(() => {}); loadPose(); beginCalibration(); };
+    inp.onchange = async () => { const f = inp.files[0]; if (!f) return; video.srcObject = null; video.src = URL.createObjectURL(f); video.loop = false; video.muted = true; vctx.clearRect(0, 0, W, H); await video.play().catch(() => {}); watchFrames(); loadPose(); beginCalibration(); };
     inp.click();
   } else {
     S.autoConfirm = false; setChip('chipPose', 'Pose: off', ''); setChip('chipBall', 'Ball: off', '');
@@ -125,11 +193,15 @@ async function begin(mode) {
  *     a 1x lens that cannot see the near corners.
  */
 async function startCamera() {
-  const sel = $('camSel')?.value;
-  const v = { width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 60, max: 60 } };
+  // 'std': the standard 1x lens, chosen (from 6 m back it is about twice as sharp at the far end)
+  const pick = $('camSel')?.value, std = pick === 'std', sel = std ? '' : pick;
+  // 30 fps: what these phones record at, what the flight reader is tuned and scored at, and half
+  // the heat of 60 on a fence in the sun. 16:9, because the frame is 16:9 and a 4:3 picture
+  // stretched into it would have pixels that are not square, which the calibration assumes.
+  const v = { width: { ideal: 1920 }, height: { ideal: 1080 }, aspectRatio: { ideal: 16 / 9 }, frameRate: { ideal: 30 } };
   let stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { ...v, ...(sel ? { deviceId: { exact: sel } } : { facingMode: { ideal: 'environment' } }) } });
-  let track = stream.getVideoTracks()[0], lens = 'default';
-  if (!sel) {
+  let track = stream.getVideoTracks()[0], lens = std ? 'standard' : 'default';
+  if (!sel && !std) {
     let z = null; try { z = track.getCapabilities?.().zoom; } catch {}
     if (z && z.min < 1) { try { await track.applyConstraints({ advanced: [{ zoom: z.min }] }); lens = 'zoom ' + z.min + 'x'; } catch {} }
     else {
@@ -143,8 +215,11 @@ async function startCamera() {
     }
   } else lens = 'chosen';
   video.srcObject = stream; await video.play();
-  setChip('chipSrc', lens === 'default' ? 'Live · 1x lens' : 'Live · wide lens', lens === 'default' ? 'warn' : 'on');
-  if (lens === 'default') toast('Using the standard lens', 'This phone did not offer the 0.5x lens to the page. If the near corners are cut off, calibrate with the service line.', [], 6500);
+  // the calibration's fallback lens when the court alone cannot say (an iPhone Air and most
+  // Androids, a CMF Phone among them, hand the page only the 1x lens: ~68 degrees across)
+  S.hfov = lens === 'default' || std ? 68 : 108;
+  setChip('chipSrc', lens === 'default' || std ? 'Live · 1x lens' : 'Live · wide lens', lens === 'default' ? 'warn' : 'on');
+  if (lens === 'default') toast('Using the standard lens', 'This phone did not offer the 0.5x lens to the page. Mount it as far back as the fence allows (6 m, 20 ft, or more) and as high as you can, so the near corners are in view; if they are still cut off, calibrate with the service line.', [], 8000);
   try { await navigator.wakeLock?.request?.('screen'); } catch {}
 }
 function loadPose() {
@@ -161,6 +236,8 @@ const CAL_SETS = {
   service: { world: SERVICE_SET, steps: ['near service line, left end', 'near service line, right end', 'far-right corner', 'far-left corner'], hint: 'service line where it meets the singles sideline, then the far baseline corners' },
 };
 let calSet = 'corners';
+/** The camera (or the loaded video) is upright: squashed into the 16:9 frame, nothing would line up. */
+const portrait = () => video.videoHeight > video.videoWidth;
 function beginCalibration() {
   S.calibrating = true; S.calib = [];
   $('calib').hidden = false; calibCue();
@@ -175,6 +252,7 @@ function calibCue() {
 }
 overlay.addEventListener('pointerdown', (e) => {
   if (!S.calibrating) return;
+  if (portrait()) { toast('Turn the phone sideways', 'The court is locked in landscape, the way the phone hangs on the fence.'); return; }
   const r = overlay.getBoundingClientRect();
   // the canvas is letterboxed (object-fit: contain) — map the tap back into frame pixels
   const k = Math.min(r.width / W, r.height / H), ox = (r.width - W * k) / 2, oy = (r.height - H * k) / 2;
@@ -186,47 +264,277 @@ overlay.addEventListener('pointerdown', (e) => {
 $('caUndo').onclick = () => { S.calib.pop(); calibCue(); };
 $('caSkip').onclick = () => {
   if (!S.calib.length) { calSet = calSet === 'corners' ? 'service' : 'corners'; calibCue(); return; }
-  S.cam = defaultCamera(W, H); endCalib('Using the standard fence position. Tap the court later for better speeds.');
+  setCam(defaultCamera(W, H)); S.cam.calPx = 12;   // a guess at the mount: every bounce's error says so
+  endCalib('Using the standard fence position. Tap the court later for better speeds.');
 };
 function finishCalibration() {
-  const cam = calibrate(S.calib, W, H, 108, CAL_SETS[calSet].world);
-  if (!cam || cam.calErr > 25) { S.calib = []; calibCue(); toast('That did not line up', 'Tap the four corners again, in order.', [], 4000); return; }
-  S.cam = cam;
+  const world = CAL_SETS[calSet].world, tapped = calibrate(S.calib, W, H, S.hfov || 108, world);
+  if (!tapped || tapped.calErr > 25) { S.calib = []; calibCue(); toast('That did not line up', 'Tap the four corners again, in order.', [], 4000); return; }
+  // the taps refined on the painted lines, read off a still at the camera's own resolution
+  let cam = tapped;
+  try { if (video.videoWidth) cam = refineCalibration(tapped, still(), S.calib, world, true); } catch (e) { console.warn('[gt] line refinement failed', e); }
+  setCam(cam); S.relockT = null; S.relockFails = 0;
   const hfov = 2 * Math.atan(W / 2 / cam.f) / DEG;
-  endCalib(`Court locked · ${hfov.toFixed(0)}° lens · camera ${cam.C[2].toFixed(1)} m high, ${(-cam.C[1]).toFixed(1)} m back`);
+  endCalib(`Court locked ${cam.lineN ? `on ${cam.lineN} line points (${cam.calPx.toFixed(1)} px)` : 'on the taps alone (the lines did not match: far calls will say close more often)'} · ${hfov.toFixed(0)}° lens · camera ${cam.C[2].toFixed(1)} m high, ${(-cam.C[1]).toFixed(1)} m back. ${mountAdvice(cam)}`, 9000);
 }
-function endCalib(msg) { S.calibrating = false; $('calib').hidden = true; overlay.style.pointerEvents = 'none'; toast('Calibrated', msg, [], 4200); }
+function endCalib(msg, ms = 4200) { S.calibrating = false; $('calib').hidden = true; overlay.style.pointerEvents = 'none'; toast('Calibrated', msg, [], ms); }
+/**
+ * How sharp the far end is from this mount, and the one change that would sharpen it most. A
+ * camera pixel at the far baseline spans D^2 / (f h) of court along it (D the distance, f the
+ * focal length, h the height): 45 cm from the old advice (0.5x, 3 m back, arm's reach), 17 cm from
+ * a 1x lens 7 m back at 4 m. So: the 1x lens when the mount is far enough back for it to keep the
+ * near corners, otherwise height.
+ */
+function mountAdvice(cam) {
+  const q = cam.project([0, CT.L, 0]), a = cam.atHeight(q[0], q[1], 0), b = cam.atHeight(q[0], q[1] - 1, 0);
+  if (!a || !b) return '';
+  const cm = Math.round(((b[1] - a[1]) / ((video.videoWidth || W) / W)) * 100), h = cam.C[2];
+  // the 1x lens from this spot: twice the focal length on the same line of sight
+  const tele = new cam.constructor(W, H, cam.f * 2, cam.R, cam.C);
+  const fits = [[-CT.S, 0], [CT.S, 0]].every(([x, y]) => { const p = tele.project([x, y, 0]); return p[2] > 0 && p[0] >= 0 && p[0] <= W && p[1] <= H; });
+  let tip = '';
+  if (S.hfov > 90 && fits) tip = ` From ${(-cam.C[1]).toFixed(0)} m back the Standard lens (1x) would be about 2x sharper and still see the near corners: choose it under Camera next time.`;
+  else if (h < 3.3) tip = ` A pole clamp holding the phone at 4 m would make it about ${(4 / h).toFixed(1)}x sharper.`;
+  return `Far baseline: ${cm} cm a pixel.${tip}`;
+}
+/** A still of the camera at its own resolution, for the line fit. */
+function still() {
+  const c = S.stillCv || (S.stillCv = document.createElement('canvas')); c.width = video.videoWidth; c.height = video.videoHeight;
+  const x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(video, 0, 0);
+  return x.getImageData(0, 0, c.width, c.height);
+}
+/** Where two cameras put the court apart, in px: the most any baseline point moved. */
+/** The live picture's camera: the locked one turned to where the phone points now. onView: a locked-picture point on the live one. */
+function liveCam() { return S.live?.of === S.cam ? S.live.cam : S.cam; }
+function onView(u, v) { const c = liveCam(); return c === S.cam ? [u, v] : c.carry(S.cam, u, v).slice(0, 2); }
+function courtShift(a, b) { return Math.max(...[[0, CT.L], [-CT.S, CT.L], [CT.S, CT.L], [0, 0], [-CT.S, 0], [CT.S, 0]].map(([x, y]) => { const p = a.project([x, y, 0]), q = b.project([x, y, 0]); return Math.hypot(p[0] - q[0], p[1] - q[1]); })); }
+/**
+ * Keeping the court locked. A fence mount gets bumped, sags in the heat, or is re-aimed: on the
+ * college match video the court jumped 11 px at the far baseline mid-match (about 3 m of court
+ * there), and a calibration from the start would have called every far ball after that against
+ * the wrong lines. So between points, every RELOCK_S seconds, the camera is fitted again to the
+ * painted lines, starting from the camera in use, and replaced when the court has moved. The fit
+ * is steady to ~0.1 px on a still court, so a real move stands out. It costs a few hundred ms on a
+ * phone, so only with no ball seen for a second (never on a toss). A move too big to follow (past
+ * ~20 px) asks for taps.
+ */
+const RELOCK_S = 8, RELOCK_PX = 0.5;
+function relock(t, lost) {
+  if ((!lost && (S.ump.p || t - (S.lastBallT ?? -Infinity) < 1)) || t - (S.relockT ?? -Infinity) < (lost ? 1 : RELOCK_S) || !video.videoWidth || S.cam.calPx >= 12) return;
+  S.relockT = t;
+  // From where the phone points now (BallPipeline follows its drift: a court that drifted 40 px is a
+  // few px from there), again on the same still until the court stops moving: past ~10 px a first
+  // pass finds only some of the lines and lands part of the way (the 11 px jump: f 1089 where it was
+  // 1059); a second pass from there lands where a fresh calibration does
+  const old = S.cam, now = liveCam(), img = still();
+  let cam = now;
+  for (let i = 0; i < 3; i++) { const next = refineCalibration(cam, img, SINGLES_CORNERS.map(([x, y]) => cam.project([x, y, 0]).slice(0, 2))); if (next === cam) break; const step = courtShift(cam, next); cam = next; if (step < RELOCK_PX) break; }
+  if (cam === now) {
+    // a player on a line or a shadow fails one check; a court that never matches for a minute has moved
+    if (old.lineN && ++S.relockFails === 8) toast('Court lines lost', 'If the phone moved, tap the court again so the calls follow it.', [{ label: 'Tap the court', cls: 'gold', run: beginCalibration }], 0);
+    return;
+  }
+  S.relockFails = 0;
+  const moved = courtShift(old, cam);
+  if (moved < RELOCK_PX) return;   // the same view: keep the camera, and the flight state that hangs on it
+  setCam(cam);
+  if (moved > 2 && !S.toldMoving) toast('Court re-locked', `The phone moved: ${moved.toFixed(0)} px at the baseline. Calls follow the new view, but fix the phone to the fence so it stays put.`, [], 3500);
+}
 
 // ---------------------------------------------------------------------------- the point in progress
+/** While the camera has a point open (until it reports, ~6 s after the last ball) the source chip says so. */
+function playStatus() {
+  const on = !!S.ump.p; if (on === !!S.inPlay) return;
+  S.inPlay = on;
+  const c = $('chipSrc')?.querySelector('span:last-child'); if (!c) return;
+  if (on) { S.srcText = c.textContent; c.textContent = 'Point in play…'; } else if (S.srcText) c.textContent = S.srcText;
+}
 function newPoint() {
   S.cur = { serve1In: null, serveNo: 1, s1: null, s2: null, placement: null, shots: [], startT: null, lastHit: null, lastBounce: null, ended: false };
 }
-function confirmPoint(rec) {
-  if (S.score.matchWinner !== null) return;
-  const snap = S.score.snapshot();
-  const n = S.score.history.length + 1;
-  const full = { ...snap, n, at: Date.now(), ...rec };
-  full.n = n; Object.assign(full, snap, { n });
-  const res = S.score.pointWon(full.winner);
-  S.points.push(full);
-  for (const sh of full.shots || []) S.clips.keepShot(n, sh.i, sh.who, sh._tc ?? 0);
-  for (const sh of full.shots || []) delete sh._tc;
-  S.unsent.push(full);
-  // trends: only the ones not raised yet
-  const fresh = detectTrends(S.points, names(), S.alerts);
-  for (const a of fresh) raiseAlert(a);
-  const gameOver = res.gameWon !== null || res.matchWon !== null;
-  if (S.unsent.length >= 3 || gameOver) flush(res.matchWon !== null);
-  if (res.endsChange) toast('Change ends', `${names()[S.score.near]} is now on the camera end.`, [], 3000);
-  if (res.matchWon !== null) toast('Match', `${names()[res.matchWon]} wins ${S.score.setsLabel()}`, [], 0);
-  newPoint(); S.dirty = true; renderPad();
-  save();
+newPoint();  // never null: resetDetections() renders the pad (from begin and __gtInit) before the first point starts
+// ---------------------------------------------------------------------------- detections, the reconciler, the record
+// Every point starts as a DETECTION: the camera's or a person's (the pad). The
+// reconciler decides what each one was (src/tennis/reconcile.js), and S.points is rebuilt from
+// its decisions, so a call it revisits at a changeover rewrites exactly the records it changed
+// and the host gets those records again. A person's entry is never revisited.
+const KIND = (o) => (o === 'ace' ? 'ace' : o === 'df' ? 'df' : 'rally');
+const WON_BY_HITTER = ['ace', 'serviceWinner', 'winner'];
+// The demo plays points 2.2 s apart; a real court's 10-25 s pause is what the camera waits on otherwise,
+// or a practice game's few seconds (the coach's Quick play). The demo's simulated court hides nothing.
+function newUmpire() {
+  // doubles: the alleys are in, and a server stands out toward the doubles sideline
+  const court = S.match.formatId === 'doubles' ? { courtHalf: CT.D, serveWide: CT.D } : {};
+  const u = new Umpire(S.mode === 'demo' ? { between: 0, ...court } : { ...(S.match.pace === 'quick' ? { between: 3 } : {}), ...(S.cam ? { farHidden: farHidden(S.cam) } : {}), ...court });
+  if (S.score) u.o.halfFree = halfFree(S.score);
+  return u;
+}
+/** 1 while the next point or the one after could be a no-ad deciding point, where the receiver picks the half. */
+function halfFree(sc) { return !sc.inTiebreak && sc.format.noAd && sc.points[0] >= 2 && sc.points[1] >= 2 ? 1 : 0; }
+/** How far down the court the floor is still seen (m): where the sightline over the net tape lands, less 1.5 m. Past it a landing is behind the tape or through the mesh. */
+function farHidden(cam) { const C = cam.C; return (C[2] > CT.netH + 0.1 ? C[1] + ((CT.NET - C[1]) * C[2]) / (C[2] - CT.netH) : CT.NET) - 1.5; }
+/** A new camera for the court: the camera's idea of what the far end hides follows it. */
+function setCam(cam) { S.cam = cam; if (S.ump && S.mode !== 'demo') S.ump.o.farHidden = farHidden(cam); }
+function resetDetections() {
+  S.rc = new Reconciler(S.match.format, S.match.firstServer, S.match.nearAtStart);
+  S.ump = newUmpire();
+  S.dets = [];
+  // Points already on record (a reload, the host's copy) are history, pinned as decided.
+  for (const p of S.points) {
+    const d = { rec: p, ev: { fixed: p.winner, kind: KIND(p.outcome) } };
+    S.dets.push(d);
+    d.decision = S.rc.add(d.ev).point;
+  }
+  materialize(true);
+}
+function addDetection(d) {
+  S.dets.push(d);
+  const out = S.rc.add(d.ev);
+  d.ev = S.rc.evidence[S.dets.length - 1];
+  d.decision = out.point;
+  if (out.anchor) out.result.points.forEach((p, j) => (S.dets[j].decision = p));
+  afterDecision(out, S.dets.length - 1);
+}
+/** The camera closed a point. Link it to the one before (the pause, a change of ends) first. */
+function onUmpire(u) {
+  const ev = u.evidence;
+  const look = S.look && S.look.n ? S.look.rgb.map((c) => c / S.look.n) : null;
+  S.look = null;
+  const id = look ? S.reid.classify(look) : null;
+  if (id) ev.near = id;
+  const prev = S.dets[S.dets.length - 1];
+  if (prev && prev.endT != null && S.mode !== 'demo') prev.ev.pauseAfter = u.draft.startT - prev.endT; // the demo has no changeover rests
+  if (prev && prev.nearId && id) prev.ev.ends = { changed: prev.nearId.who !== id.who, conf: Math.min(prev.nearId.conf, id.conf) };
+  const nearNow = S.score.near; // what the scoreboard believed while the shots were measured
+  const rec = { ...u.draft, serve1Speed: S.cur.s1 ?? null, serve2Speed: S.cur.s2 ?? null, placement: S.cur.placement ?? null,
+    shots: S.cur.shots.map((s) => { const c = { ...s }; delete c.measured; delete c.obs; return c; }), durSec: Math.round((u.draft.endT - u.draft.startT) * 10) / 10, src: 'auto' };
+  addDetection({ rec, ev, endT: u.draft.endT, nearId: id, look, nearAtRec: nearNow });
+  newPoint();
+}
+/** A person charted a point on the pad. If the camera was mid-point, the person has it now. */
+function addManual(rec) {
+  S.ump.p = null;
+  addDetection({ rec: { ...rec }, ev: { fixed: rec.winner, kind: KIND(rec.outcome) } });
+  newPoint();
+}
+/** A person confirmed or corrected detection i. */
+function fixDetection(i, winner, kind, rec) {
+  const d = S.dets[i]; if (!d) return;
+  d.rec = rec ? { ...d.rec, ...rec } : { ...d.rec, src: 'confirmed' };
+  const out = S.rc.fix(i, winner, kind);
+  out.result.points.forEach((p, j) => (S.dets[j].decision = p));
+  d.ev = S.rc.evidence[i];
+  materialize(false);
+  const moved = out.adjustments.filter((a) => a.i !== i).length;
+  if (moved) toast('Score readjusted', `Your correction moved ${moved} other point${moved === 1 ? '' : 's'} to fit the rules.`, [], 4500);
+}
+/** The coach says detection i was part of the one before it: not a point of its own. Same path as a correction. */
+function mergeDetection(i) {
+  if (!S.dets[i] || i < 1) return;
+  const out = S.rc.drop(i);
+  out.result.points.forEach((p, j) => (S.dets[j].decision = p));
+  S.dets[i].ev = S.rc.evidence[i];
+  materialize(false);
+  const moved = out.adjustments.filter((a) => a.i !== i).length;
+  toast('Merged with previous', `Now ${scoreLineNow()}.${moved ? ` ${moved} other point${moved === 1 ? '' : 's'} moved to fit the rules.` : ''}`, [], 3500);
 }
 function undoPoint() {
-  const p = S.points.pop(); if (!p) return;
-  S.score.undo(); S.removed.push(p.n); S.unsent = S.unsent.filter((x) => x.n !== p.n);
-  flush(false); newPoint(); S.dirty = true; renderPad(); save();
-  toast('Point removed', `Point ${p.n} undone. Score ${S.score.setsLabel()} ${S.score.pointLabel()}`);
+  if (!S.dets.length) return;
+  S.dets.pop(); S.rc.pop(); S.ump.p = null;
+  materialize(false); newPoint();
+  toast('Point removed', `Score ${S.score.setsLabel()} ${S.score.pointLabel()}`);
+}
+
+/** One point record from a detection and the reconciler's decision about it. */
+function recordOf(d, sh, sc) {
+  const snap = sc.snapshot(), n = sc.history.length + 1, r = d.rec, dec = d.decision || {};
+  const human = d.ev.fixed === 0 || d.ev.fixed === 1;
+  const winner = sh.winner, server = sc.server;
+  // the camera reports ends; the decoded score says who was at which end
+  const camWinner = r.winnerEnd ? (r.winnerEnd === 'near' ? sc.near : 1 - sc.near) : r.winner;
+  let outcome = r.outcome;
+  if (!human && outcome !== 'unseen') {
+    if (sh.kind === 'ace' || sh.kind === 'df') outcome = sh.kind;
+    else if (camWinner !== winner) outcome = WON_BY_HITTER.includes(outcome) ? 'ue' : 'winner'; // the players' call went the other way
+    else if (outcome === 'ace' || outcome === 'df') outcome = winner === server ? 'serviceWinner' : 'ue';
+  }
+  const endedBy = WON_BY_HITTER.includes(outcome) ? winner : 1 - winner;
+  // shots were labelled with the ends the scoreboard believed at the time; follow the decode
+  const swap = d.nearAtRec != null && d.nearAtRec !== sc.near;
+  const shots = (r.shots || []).map((s) => (swap ? { ...s, who: 1 - s.who } : s));
+  const notes = [...(dec.notes || []), r.note].filter(Boolean);
+  const rec = {
+    serve1In: r.serve1In ?? true, serveNo: r.serveNo || 1, serve1Speed: r.serve1Speed ?? null, serve2Speed: r.serve2Speed ?? null, placement: r.placement ?? null,
+    wing: r.wing ?? null, finalKind: r.finalKind ?? (outcome === 'ace' || outcome === 'df' || outcome === 'serviceWinner' ? 'serve' : 'ground'), rally: r.rally ?? 1, netApproach: r.netApproach ?? null,
+    durSec: r.durSec ?? null, at: r.at || Date.now(), ...snap, n, winner, outcome, endedBy, shots, src: human ? (r.src || 'manual') : 'auto',
+    conf: human ? null : Math.round((dec.conf ?? 1) * 100) / 100, note: notes.join(' ') || null,
+  };
+  sc.pointWon(winner);
+  return rec;
+}
+/** A point the camera missed, added by the reconciler so the score stays right. */
+function unseenOf(winner, sc) {
+  const snap = sc.snapshot(), n = sc.history.length + 1;
+  sc.pointWon(winner);
+  return { ...snap, n, winner, outcome: 'unseen', endedBy: winner, serve1In: true, serveNo: 1, rally: 0, shots: [], at: Date.now(), src: 'inferred', conf: null,
+    note: 'The camera missed this point. The rules say it was played, and who must have won it.' };
+}
+const sameRec = (a, b) => a && b && a.n === b.n && a.winner === b.winner && a.outcome === b.outcome && a.src === b.src && a.note === b.note && a.scoreBefore === b.scoreBefore;
+/** Rebuild S.points from the decisions; queue for the host every record from the first change. */
+function materialize(silent) {
+  const sc = new MatchScore(S.match.format, S.match.firstServer, S.match.nearAtStart);
+  const was = S.score ? { label: S.score.setsLabel(), near: S.score.near, won: S.score.matchWinner } : null;
+  const pts = [];
+  S.dets.forEach((d, i) => {
+    const sh = S.rc.shown[i];
+    d.n = null;
+    if (!sh) return;
+    if (!sh.spurious) { const rec = recordOf(d, sh, sc); d.n = rec.n; pts.push(rec); }
+    if (sh.insertedAfter === 0 || sh.insertedAfter === 1) pts.push(unseenOf(sh.insertedAfter, sc));
+  });
+  const old = S.points;
+  let first = 0;
+  while (first < pts.length && first < old.length && sameRec(pts[first], old[first])) first++;
+  S.points = pts; S.score = sc;
+  if (S.ump) S.ump.o.halfFree = halfFree(sc);
+  if (silent) { S.dirty = true; renderPad(); return; }
+  S.unsent = S.unsent.filter((x) => x.n <= first).concat(pts.slice(first));
+  for (let k = pts.length; k < old.length; k++) S.removed.push(old[k].n);
+  for (const p of pts.slice(Math.max(first, old.length))) for (const sh of p.shots || []) { S.clips.keepShot(p.n, sh.i, sh.who, sh._tc ?? 0); delete sh._tc; }
+  for (const a of detectTrends(S.points, names(), S.alerts)) raiseAlert(a);
+  const gameMoved = !was || was.label !== sc.setsLabel() || first < old.length;
+  if (S.unsent.length >= 3 || S.removed.length || gameMoved) flush(sc.matchWinner !== null);
+  if (was && was.near !== sc.near) toast('Change ends', `${names()[sc.near]} is now on the camera end.`, [], 3000);
+  if (sc.matchWinner !== null && (!was || was.won === null)) toast('Match', `${names()[sc.matchWinner]} wins ${sc.setsLabel()}`, [], 0);
+  S.dirty = true; renderPad(); save();
+}
+const OUT_WORD = { ace: 'Ace', df: 'Double fault', serviceWinner: 'Service winner', winner: 'Winner', ue: 'Unforced error', fe: 'Forced error', unseen: 'Point' };
+/**
+ * Say what was decided. A readjustment at a changeover is announced with its reasons. A point
+ * the reconciler is unsure of waits for Confirm unless hands-free is on; the rest save
+ * themselves with a Fix button in reach.
+ */
+function afterDecision(out, i) {
+  const d = S.dets[i], p = out.point, nm = names();
+  // learn the near player's shirt from points nobody doubts
+  if (d.look && !p.ask && p.conf >= 0.97 && !p.spurious) S.reid.learn(p.near, d.look);
+  materialize(false);
+  if (out.adjustments.length) {
+    S.readjusted += out.adjustments.length;
+    const lines = out.adjustments.map((a) => (a.to.spurious ? 'one detection was not a point' : `point to ${nm[a.to.winner]}${a.to.notes[0] ? ' (' + a.to.notes[0].replace(/\.$/, '') + ')' : ''}`));
+    toast(out.anchor === 'ends' ? 'Score readjusted at the changeover' : 'Score readjusted', lines.join('; ') + `. Now ${scoreLineNow()}.`, [], 7000);
+    return;
+  }
+  if (p.spurious) { toast('Not counted', p.notes[0] || '', [], 2600); return; }
+  const rec = S.points[d.n - 1]; if (!rec) return;
+  const line = `${OUT_WORD[rec.outcome] || 'Point'} · point to ${nm[p.winner]}`;
+  const sub = [p.notes.join(' '), `${Math.round(p.conf * 100)}% sure`].filter(Boolean).join(' · ');
+  const fix = { label: 'Fix', run: () => openFix({ ...rec, det: i }) };
+  const merge = i > 0 && !S.rc.shown[i - 1]?.spurious ? [{ label: 'Merge with previous', run: () => mergeDetection(i) }] : [];
+  if (p.ask && !S.autoConfirm) {
+    S.asked++;
+    toast(line, `Not sure. ${sub}`, [{ label: 'Confirm', cls: 'gold', run: () => fixDetection(i, p.winner, p.kind) }, fix, ...merge], 0);
+  } else toast(line, sub, [fix, ...merge], p.questionable || p.close || p.ask ? 4600 : 2000);
 }
 
 // ---------------------------------------------------------------------------- sync (every 3 points or game end)
@@ -371,10 +679,35 @@ function demoTick(dtReal) {
   // Stepping the simulation is cheap; rendering and detecting are not, so they happen once
   // per displayed frame however many simulation steps that frame covered.
   while (S.simAcc >= step && n < 16) { S.simAcc -= step; n++; for (const e of sim.step(step)) onSimEvent(e); }
+  const u = S.ump.tick(sim.t); if (u) onUmpire(u);
+  playStatus();
   const bodies = renderDemo(vctx, S.cam, sim);
   S.detTick = (S.detTick || 0) + 1;
   if (S.speed > 1 || S.detTick % 2 === 0) detectBall(sim.t, bodies);   // ~30 Hz at 1x
   feedPose(sim.t, bodies);
+  if (S.detTick % 5 === 0) sampleShirt(S.lastLm[sim.score.near]);
+}
+/**
+ * The near player's shirt colour while a point is on, for PlayerReId: the mean of the middle of
+ * the torso (between the shoulders and the hips), read off the frame the detector already has.
+ */
+function sampleShirt(lm) {
+  if (!lm || !S.ump.p) return;
+  const xs = [lm[11][0], lm[12][0], lm[23][0], lm[24][0]].map((x) => x * W), ys = [lm[11][1], lm[12][1], lm[23][1], lm[24][1]].map((y) => y * H);
+  const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+  const w = Math.round((x1 - x0) * 0.6), h = Math.round((y1 - y0) * 0.6);
+  if (w < 3 || h < 3) return;
+  let px;
+  // read off the detector's half-size copy of the frame (the live picture is the <video> itself)
+  const F = S.frameImg; if (!F) return;
+  const k = F.width / W, xa = Math.round((x0 + (x1 - x0) * 0.2) * k), ya = Math.round((y0 + (y1 - y0) * 0.2) * k);
+  const xb = Math.min(F.width, xa + Math.max(1, Math.round(w * k))), yb = Math.min(F.height, ya + Math.max(1, Math.round(h * k)));
+  const sum = [0, 0, 0]; let m = 0;
+  for (let y = Math.max(0, ya); y < yb; y++) for (let x = Math.max(0, xa); x < xb; x++, m++) { const j = (y * F.width + x) * 4; sum[0] += F.data[j]; sum[1] += F.data[j + 1]; sum[2] += F.data[j + 2]; }
+  if (!m) return;
+  S.look = S.look || { rgb: [0, 0, 0], n: 0 };
+  for (let c = 0; c < 3; c++) S.look.rgb[c] += sum[c] / m;
+  S.look.n++;
 }
 function feedPose(t, bodies) {
   for (const i of [0, 1]) {
@@ -397,7 +730,7 @@ function detectBall(t, bodies) {
     const xs = pts.map((p) => p[0] * k), ys = pts.map((p) => p[1] * k);
     ex.push([Math.min(...xs) - 4, Math.min(...ys) - 4, Math.max(...xs) + 4, Math.max(...ys) + 6]);
   }
-  const img = dctx.getImageData(0, 0, DW, DH);
+  const img = (S.frameImg = dctx.getImageData(0, 0, DW, DH));
   const cands = S.det.detect(img, roi, ex, { minArea: 1, maxArea: 260 });
   const pt = S.trk.update(t, cands.map((c) => ({ ...c, u: c.u / k, v: c.v / k })), 1);
   S.ballPt = pt;
@@ -406,24 +739,49 @@ function detectBall(t, bodies) {
 
 /** Simulation truth events → the tracker's own measurement and charting path. */
 function onSimEvent(e) {
-  const sim = S.sim, near = (who) => S.score.near === who;
-  if (e.type === 'pointStart') { newPoint(); S.cur.startT = e.t; S.trk.reset(); return; }
+  if (e.type === 'pointStart') {
+    // The camera may still be waiting out the last ball of the previous point: its shots are its own.
+    if (!S.ump.p) { newPoint(); S.cur.startT = e.t; }
+    S.trk.reset(); return;
+  }
   if (e.type === 'hit') {
+    if (!S.cur.startT) S.cur.startT = e.t;
     S.cur.lastHit = { t: e.t, who: e.who, kind: e.kind, wing: e.wing, x: e.pos[0], y: e.pos[1], z: e.pos[2], serveNo: e.serveNo, truth: e };
     if (e.kind === 'serve' && e.serveNo === 2) S.cur.serveNo = 2;
+    // The camera hears ends, not names: the near or far end, where the hitter stood, and
+    // whether the racket was above the head (a serve is; a baseline groundstroke is not).
+    const end = e.end || ((S.mode === 'demo' ? S.sim.score.near : S.score.near) === e.who ? 'near' : 'far');
+    const at = e.feet || e.pos;
+    const u = S.ump.hit({ t: e.t, end, x: at[0], y: at[1], overhead: e.overhead ?? e.pos[2] > 2 });
+    if (u) onUmpire(u);
     return;
   }
-  if (e.type === 'bounce' && S.cur.lastHit && !e.second) {
+  if (e.type === 'bounce') {
+    measureBounce(e);
+    const u = S.ump.bounce({ t: e.t, x: e.x, y: e.y, sigma: e.sigma });
+    if (u) onUmpire(u);
+    return;
+  }
+  if (e.type === 'pointEnd') S.sim.score.pointWon(e.truth.winner); // the simulation plays on the truth
+}
+/** Speed, spin, depth and form for the flight that just landed. Measurement only; no calls. */
+function measureBounce(e) {
+  const near = (who) => S.score.near === who;
+  if (S.cur.lastHit && !e.second) {
     const h = S.cur.lastHit;
     if (S.cur.lastBounce && S.cur.lastBounce.hitT === h.t) return;  // already measured this flight
     const obs = S.trk.between(h.t, e.t);
-    const fit = fitShot(S.cam, obs, h, { t: e.t, x: e.x, y: e.y }, h.kind);
-    const speed = fit ? fit.speed : h.truth.speedTrue;
-    const spin = fit ? fit.rpm : Math.round(h.truth.rpmTrue);
-    if (fit) S.truthCmp.push({ speed: fit.speed - h.truth.speedTrue, n: obs.length }); if (S.truthCmp.length > 80) S.truthCmp.shift();
+    // A pace nobody hits means this hit and this bounce do not belong together: no pace then (null,
+    // which the stats skip), never a wrong one or a 0 that drags the averages down.
+    const plausible = (mph) => mph > 15 && mph < (h.kind === 'serve' ? 160 : 130);
+    const raw = fitShot(S.cam, obs, h, { t: e.t, x: e.x, y: e.y }, h.kind), fit = raw && plausible(raw.speed) ? raw : null;
+    const speed = fit ? fit.speed : plausible(e.mph) ? e.mph : h.truth.speedTrue || null;
+    const spin = fit ? fit.rpm : h.truth.rpmTrue ? Math.round(h.truth.rpmTrue) : null;
+    // the demo knows the true pace; live there is nothing to compare with
+    if (fit && h.truth.speedTrue) S.truthCmp.push({ speed: fit.speed - h.truth.speedTrue, n: obs.length }); if (S.truthCmp.length > 80) S.truthCmp.shift();
     const recvFar = near(h.who);   // the receiver is at the far end when the hitter is near
-    const shot = { i: S.cur.shots.length, who: h.who, kind: h.kind === 'serve' ? 'serve' : 'ground', wing: h.wing || null, speed: Math.round(speed), spin: Math.round(spin),
-      swing: Math.round(swingFromImpact(speed, S.cur.lastHitIn || 0)), depth: h.kind === 'serve' ? null : depthOf(h.who, e.y, recvFar), dir: h.kind === 'serve' ? null : directionOf(h.x, e.x, near(h.who)),
+    const shot = { i: S.cur.shots.length, who: h.who, kind: h.kind === 'serve' ? 'serve' : 'ground', wing: h.wing || null, speed: speed == null ? null : Math.round(speed), spin: spin == null ? null : Math.round(spin),
+      swing: speed == null ? null : Math.round(swingFromImpact(speed, S.cur.lastHitIn || 0)), depth: h.kind === 'serve' ? null : depthOf(h.who, e.y, recvFar), dir: h.kind === 'serve' ? null : directionOf(h.x, e.x, near(h.who)),
       bounce: { x: Math.round(e.x * 100) / 100, y: Math.round(e.y * 100) / 100 }, netClear: fit && fit.netClear != null ? Math.round(fit.netClear * 100) / 100 : null, t: Math.round((h.t - S.cur.startT) * 100) / 100, _tc: h.t, measured: !!fit, obs: obs.length };
     if (!inSingles(e.x, e.y) && shot.depth) shot.depth = 'out';
     // form from the body buffer around contact; split step vs the opponent's previous contact
@@ -444,16 +802,6 @@ function onSimEvent(e) {
     S.lastShot = shot; showSpeed(shot);
     S.bounces.push({ x: e.x, y: e.y, depth: shot.depth || (h.kind === 'serve' ? 'serve' : 'mid'), who: h.who, t: Date.now() }); if (S.bounces.length > 60) S.bounces.shift();
     S.dirty = true;
-    return;
-  }
-  if (e.type === 'pointEnd') {
-    const tr = e.truth;
-    const shots = S.cur.shots.map((s) => { const c = { ...s }; delete c.measured; delete c.obs; return c; });
-    // keep the measured speeds where we have them (that is the point of the demo)
-    const s1 = shots.find((s) => s.kind === 'serve');
-    const rec = { serve1In: tr.serve1In, serveNo: tr.serveNo, serve1Speed: S.cur.s1 ?? tr.serve1Speed, serve2Speed: S.cur.s2 ?? tr.serve2Speed, placement: tr.placement, outcome: tr.outcome, winner: tr.winner, endedBy: tr.endedBy, wing: tr.wing, finalKind: tr.finalKind, rally: tr.rally, netApproach: tr.netApproach, shots, durSec: tr.durSec, src: 'auto' };
-    void s1;
-    propose(rec);
   }
 }
 function showSpeed(shot) {
@@ -463,83 +811,107 @@ function showSpeed(shot) {
   $('spS').textContent = [shot.spin ? `${shot.spin > 0 ? 'topspin' : 'slice'} ${Math.abs(shot.spin)} rpm` : '', shot.depth ? `${shot.depth}` : '', shot.netClear != null ? `net +${shot.netClear.toFixed(2)} m` : ''].filter(Boolean).join(' · ');
 }
 
-const OUT_WORD = { ace: 'Ace', df: 'Double fault', serviceWinner: 'Service winner', winner: 'Winner', ue: 'Unforced error', fe: 'Forced error' };
-/** The tracker's call. Demo confirms itself; live waits for a tap unless hands-free is on. */
-function propose(rec) {
-  S.pending = rec;
-  const who = names()[rec.endedBy];
-  const line = `${OUT_WORD[rec.outcome]} · ${who}${rec.wing ? ' · ' + rec.wing : ''}`;
-  const sub = `Point to ${names()[rec.winner]} · rally ${rec.rally}${rec.serve1Speed ? ' · 1st serve ' + rec.serve1Speed + ' mph' : ''}`;
-  if (S.autoConfirm) { confirmPoint(rec); S.pending = null; toast(line, sub, [{ label: 'Fix', run: () => { undoPoint(); openFix(rec); } }], 1800); }
-  else toast(line, sub, [{ label: 'Confirm', cls: 'gold', run: () => { confirmPoint({ ...rec, src: 'confirmed' }); S.pending = null; } }, { label: 'Fix', run: () => openFix(rec) }], 0);
-  renderPad();
-}
-
 // ---- live camera / video
 let liveFrame = 0;
+/**
+ * One pass per NEW video frame, at that frame's own time: the physics fits times, so a frame
+ * drawn twice must not count twice and a capture timestamp beats the display clock. Where the
+ * platform has no requestVideoFrameCallback the display clock stands in.
+ */
+function watchFrames() {
+  if (!video.requestVideoFrameCallback || S.watching) return;
+  S.watching = true;
+  const cb = (now, m) => { S.vframe = { n: m.presentedFrames, t: S.mode === 'video' ? m.mediaTime : (m.captureTime ?? m.expectedDisplayTime ?? now) / 1000 }; video.requestVideoFrameCallback(cb); };
+  video.requestVideoFrameCallback(cb);
+}
 function liveTick(ts) {
-  if (video.readyState < 2) return;
-  vctx.drawImage(video, 0, 0, W, H);
-  if (S.calibrating || !S.cam) return;
-  const t = (S.mode === 'video' ? video.currentTime : ts / 1000);
+  if (video.readyState < 2 || S.calibrating || !S.cam) return;
+  if (portrait()) { setChip('chipBall', 'Turn the phone sideways', 'bad'); return; }
+  const fr = S.vframe;
+  if (video.requestVideoFrameCallback) { if (!fr || fr.n === S.lastFrameN) return; S.lastFrameN = fr.n; }
+  const t = fr ? fr.t : S.mode === 'video' ? video.currentTime : ts / 1000;
   liveFrame++;
-  // ball every frame, pose alternating near / far when the phone is slow
-  const which = S.fps && S.fps < 22 ? (liveFrame % 2 ? 'near' : 'far') : 'both';
-  if (S.pose.ready) {
-    const r = S.pose.detect(view, W, H, S.cam, ts, which);
-    for (const [i, key] of [[S.score.near, 'near'], [1 - S.score.near, 'far']]) {
-      if (which !== 'both' && which !== key) continue;
-      const got = r[key];
-      const lm = S.sm[i].push(got ? got.lm : null);
-      S.lastLm[i] = lm;
-      if (lm) { S.clips.push(i, t, lm); const P = uprightFromMp(got.world); if (P) { S.formBuf[i].push({ t, P }); if (S.formBuf[i].length > 240) S.formBuf[i].shift(); } }
-    }
+  // Pose is the dear part (two models every frame was most of the old frame time): one player per
+  // pass, alternating, in a worker when there is one. The ball, which moves 10x faster, every frame.
+  for (const got of S.pose.next(video, W, H, liveCam(), t, ts)) {
+    // a serve, from the server's body: the camera knows a point (or a second serve) is starting,
+    // and from which half, even when the ball is missed
+    const sv = S.serves.push(got.t, got.key, got.lm, liveCam(), W, H);
+    if (sv) { const u = S.ump.serve(sv); if (u) onUmpire(u); }
+    const i = got.key === 'near' ? S.score.near : 1 - S.score.near, lm = S.sm[i].push(got.lm);
+    S.lastLm[i] = lm;
+    if (lm) { S.clips.push(i, got.t, lm); const P = uprightFromMp(got.world); if (P) { S.formBuf[i].push({ t: got.t, P }); if (S.formBuf[i].length > 240) S.formBuf[i].shift(); } }
   }
-  const ex = [];
-  for (const lm of S.lastLm) { if (!lm) continue; const b = boxOf([lm[11], lm[12], lm[23], lm[24], lm[25], lm[26], lm[27], lm[28]]); ex.push([b[0] * DW - 4, b[1] * DH - 4, b[2] * DW + 4, b[3] * DH + 6]); }
-  dctx.drawImage(view, 0, 0, DW, DH);
-  const cands = S.det.detect(dctx.getImageData(0, 0, DW, DH), [0, DH * 0.05, DW, DH], ex, { minArea: 1, maxArea: 320, diff: 18 });
-  const k = DW / W;
-  const pt = S.trk.update(t, cands.map((c) => ({ ...c, u: c.u / k, v: c.v / k })), 1);
-  S.ballPt = pt;
-  setChip('chipBall', pt ? 'Ball: locked' : 'Ball: searching', pt ? 'on' : 'warn');
-  liveEvents(t);
+  // the detector reads a half-size copy straight from the video (no full-size frame on the CPU),
+  // and the far half of the court at the camera's own resolution
+  if (!S.bandOff && (S.bandFor !== S.cam || S.bandVW !== video.videoWidth)) { S.bandFor = S.cam; S.bandVW = video.videoWidth; S.band = farBand(S.cam, W, H, video.videoWidth / W, DW / W); }
+  const w0 = performance.now(), g = grab(video, S.band);
+  const r = S.ball.frame(t, (S.frameImg = g.img), S.cam, DW / W, { near: S.lastLm[S.score.near], far: S.lastLm[1 - S.score.near] }, W, H, g.band);
+  // The band costs about what the half-size copy does. A phone that cannot do both inside two
+  // thirds of a 30 fps frame drops the band for the match: every frame at half size beats every
+  // other frame at full. ponytail: one-way switch, measured after the first 3 s (JIT, pose loading)
+  S.workMs = 0.9 * (S.workMs ?? 0) + 0.1 * (performance.now() - w0);
+  if (S.band && liveFrame > 90 && S.workMs > 22) { S.band = null; S.bandOff = true; console.warn(`[gt] far band off: ${S.workMs.toFixed(1)} ms a frame`); }
+  S.ballPt = r.pt; if (r.pt) S.lastBallT = t;
+  // The phone moved since the court was locked (a hand, wind, a knock): the calls follow it, the
+  // coach is told once to fix it, and a view moved past following re-locks at the first chance
+  S.live = { of: S.cam, cam: r.camNow };
+  if (!S.toldMoving && (r.shake || r.lost || Math.hypot(...(r.drift || [0, 0])) > 12)) { S.toldMoving = true; toast('The phone is moving', 'Calls follow it, but fix it to the fence, behind the baseline, so they stay on the lines.', [], 6000); }
+  if (r.lost) S.relockT = -Infinity;
+  setChip('chipBall', r.pt ? 'Ball: locked' : 'Ball: searching', r.pt ? 'on' : 'warn');
+  for (const e of r.events) liveEvent(e);
+  const u = S.ump.tick(t); if (u) onUmpire(u);
+  playStatus();
+  if (liveFrame % 5 === 0) sampleShirt(S.lastLm[S.score.near]);
+  relock(t, r.lost);
 }
 /**
- * Live event reading, deliberately conservative: a hit is a reversal of the ball's screen
- * motion within reach of a player's racket hand; a bounce is a sharp downward-to-upward
- * kink away from both players. The charter (or hands-free mode) settles the point.
+ * A hit or bounce the flight reader decided, into the same path the demo's events take. Each
+ * carries its probability; a bounce also carries its position error, along and across the court,
+ * of which the camera gets the one that matters: the error toward the nearest line.
  */
-function liveEvents(t) {
-  const hst = S.trk.history; if (hst.length < 5) return;
-  const a = hst[hst.length - 5], b = hst[hst.length - 3], c = hst[hst.length - 1];
-  if (c.t - a.t > 0.35) return;
-  const v1 = (b.v - a.v) / (b.t - a.t || 1), v2 = (c.v - b.v) / (c.t - b.t || 1);
-  const L = S.liveEv || (S.liveEv = { lastEvT: 0 });
-  if (t - L.lastEvT < 0.18) return;
-  const hand = (i) => { const lm = S.lastLm[i]; if (!lm) return null; return [lm[16][0] * W, lm[16][1] * H]; };
-  for (const i of [0, 1]) {
-    const hp = hand(i); if (!hp) continue;
-    const reach = 1.1 * (S.cam.scaleAt(S.cam.atHeight(hp[0], hp[1], 1) || [0, 10, 1]) || 40);
-    if (Math.hypot(b.u - hp[0], b.v - hp[1]) < reach && Math.sign(v1) !== Math.sign(v2) && Math.abs(v1 - v2) > 120) {
-      L.lastEvT = t;
-      const g = S.cam.atHeight(b.u, b.v, 1) || [0, S.score.near === i ? 1 : CT.L - 1, 1];
-      const isServe = !S.cur.shots.length && i === S.score.server;
-      S.cur.lastHit = { t: b.t, who: i, kind: isServe ? 'serve' : 'ground', wing: null, x: g[0], y: g[1], z: isServe ? 2.7 : 1.0, serveNo: S.cur.serveNo, truth: { speedTrue: 0, rpmTrue: 0 } };
-      if (!S.cur.startT) S.cur.startT = b.t;
-      return;
-    }
+function liveEvent(e) {
+  if (e.type === 'hit') {
+    const who = e.end === 'near' ? S.score.near : 1 - S.score.near, lm = S.lastLm[who];
+    // a serve is struck from over the head: the flight says how high the contact was, the wrists agree or not
+    const overhead = e.z > 2.0 || (lm ? Math.min(lm[15][1], lm[16][1]) < lm[0][1] : false);
+    const isServe = !S.cur.shots.length && who === S.score.server;
+    onSimEvent({ type: 'hit', t: e.t, who, kind: isServe ? 'serve' : 'ground', wing: null, pos: [e.x, e.y, e.z ?? 1], serveNo: S.cur.serveNo, speedTrue: 0, rpmTrue: 0, end: e.end, feet: (overhead && e.stand) || e.feet || [e.x, e.y], overhead });   // an overhead's stance: the feet before the jump
+    return;
   }
-  if (v1 > 80 && v2 < -40 && S.cur.lastHit) {
-    const g = S.cam.atHeight(b.u, b.v, 0);
-    if (g && Math.abs(g[0]) < CT.D + 3 && g[1] > -4 && g[1] < CT.L + 5) { L.lastEvT = t; onSimEvent({ type: 'bounce', t: b.t, x: g[0], y: g[1] }); }
+  // the flight that landed knows its own launch pace: the shot keeps it if the pace fit cannot run
+  const f = e.flight?.from?.type === 'hit' && e.flight.fit;
+  onSimEvent({ type: 'bounce', t: e.t, x: e.x, y: e.y, sigma: lineSigma(e.x, e.y, e.sigma), mph: f ? Math.hypot(...f.v) * MPH : null });
+}
+/** Of a bounce's error [across, along], the one toward the line it is closest to (in its own sigmas). */
+function lineSigma(x, y, sig = [0.1, 0.3]) {
+  const near = (v, ls) => Math.min(...ls.map((l) => Math.abs(v - l)));
+  return near(x, [-CT.S, 0, CT.S]) / sig[0] < near(y, [0, CT.nearSvc, CT.farSvc, CT.L]) / sig[1] ? sig[0] : sig[1];
+}
+/**
+ * The flight as the physics reads it, for the overlay: its path from now to the court, and the
+ * call it would make there (the chance the bounce is in, from the fit's own error). Worked out
+ * again only when the fit changes.
+ */
+function flightView(t) {
+  const seg = S.ball.fl?.seg;
+  if (!seg?.fit || seg.obs.length < 6 || !S.ballPt) return null;
+  if (S.fv?.seg === seg && S.fv.n === seg.obs.length) return S.fv;
+  const L = flightLanding(seg.fit, t, 2.5, S.cam), t1 = L?.t ?? t + 0.6, path = [];
+  for (let k = 0; k <= 12; k++) { const q = liveCam().project(flightAt(seg.fit, t + ((t1 - t) * k) / 12)); if (q[2] > 0) path.push(q); }
+  let pIn = null;
+  if (L?.t) {
+    const sv = S.ump.p?.phase === 'serve' ? S.ump.p : null, [x, y] = L.p;
+    const m = sv ? serviceMargin(sv.serverEnd, sv.side, x, y) : rallyMargin(seg.fit.v[1] > 0 ? 'near' : 'far', x, y);
+    pIn = Math.round(100 / (1 + Math.exp((-1.7 * m) / lineSigma(x, y, L.sigma))));   // logistic ≈ normal CDF; the camera's margin, so the two agree
   }
+  return (S.fv = { seg, n: seg.obs.length, path, land: L?.t ? liveCam().project(L.p) : null, pIn });
 }
 
 // ---------------------------------------------------------------------------- overlay
 function drawOverlay() {
   octx.clearRect(0, 0, W, H);
-  const cam = S.cam;
+  const cam = liveCam();
   if (S.calibrating) {
     S.calib.forEach((p, i) => { octx.fillStyle = '#DDF54A'; octx.beginPath(); octx.arc(p[0], p[1], 9, 0, Math.PI * 2); octx.fill(); octx.fillStyle = '#0B0B0D'; octx.font = '700 12px Oswald, sans-serif'; octx.fillText(i + 1, p[0] - 4, p[1] + 4); });
     return;
@@ -558,9 +930,20 @@ function drawOverlay() {
   const hst = S.trk.history, now = hst.length ? hst[hst.length - 1].t : 0;
   for (let i = 1; i < hst.length; i++) {
     const p = hst[i - 1], q = hst[i]; if (now - q.t > 0.7 || q.t - p.t > 0.12) continue;
-    octx.strokeStyle = `rgba(221,245,74,${0.15 + 0.8 * (1 - (now - q.t) / 0.7)})`; octx.lineWidth = 3; octx.beginPath(); octx.moveTo(p.u, p.v); octx.lineTo(q.u, q.v); octx.stroke();
+    octx.strokeStyle = `rgba(221,245,74,${0.15 + 0.8 * (1 - (now - q.t) / 0.7)})`; octx.lineWidth = 3; octx.beginPath(); octx.moveTo(...onView(p.u, p.v)); octx.lineTo(...onView(q.u, q.v)); octx.stroke();
   }
-  if (S.ballPt) { octx.strokeStyle = '#DDF54A'; octx.lineWidth = 2; octx.beginPath(); octx.arc(S.ballPt.u, S.ballPt.v, 11, 0, Math.PI * 2); octx.stroke(); }
+  if (S.ballPt) { octx.strokeStyle = '#DDF54A'; octx.lineWidth = 2; octx.beginPath(); octx.arc(...onView(S.ballPt.u, S.ballPt.v), 11, 0, Math.PI * 2); octx.stroke(); }
+  // where the physics says this flight is going, and its call there
+  const fv = S.mode !== 'demo' && flightView(now);
+  if (fv && fv.path.length > 1) {
+    octx.setLineDash([4, 6]); octx.strokeStyle = 'rgba(244,241,234,.75)'; octx.lineWidth = 2; octx.beginPath();
+    fv.path.forEach((q, i) => (i ? octx.lineTo(q[0], q[1]) : octx.moveTo(q[0], q[1]))); octx.stroke(); octx.setLineDash([]);
+    if (fv.land) {
+      const c = fv.pIn >= 50 ? '#46D68C' : '#FF5A5A';
+      octx.strokeStyle = c; octx.lineWidth = 2.5; octx.beginPath(); octx.ellipse(fv.land[0], fv.land[1], 10, 4, 0, 0, Math.PI * 2); octx.stroke();
+      octx.fillStyle = c; octx.font = '700 13px Barlow Condensed, sans-serif'; octx.fillText(`${fv.pIn}% IN`, fv.land[0] + 13, fv.land[1] + 4);
+    }
+  }
   // recent bounces, coloured AND labelled by depth
   const col = { deep: '#46D68C', mid: '#FFC24D', short: '#FF5A5A', out: '#9C9CA9', serve: '#62B0E8' };
   const nowMs = Date.now();
@@ -595,7 +978,8 @@ function renderPad() {
   if (fixState) {
     const f = fixState;
     const outs = f.winner === null ? [] : [['ace', 'Ace'], ['serviceWinner', 'Service winner'], ['winner', 'Winner'], ['fe', 'Forced error by ' + nm[1 - f.winner]], ['ue', 'Unforced error by ' + nm[1 - f.winner]], ['df', 'Double fault by ' + nm[1 - f.winner]]]
-      .filter(([k]) => (k === 'ace' || k === 'serviceWinner' ? f.winner === sc.server : k === 'df' ? f.winner !== sc.server : true));
+      // the server of the point being charted: an earlier point being fixed had its own
+      .filter(([k]) => { const srv = f.base?.det != null ? f.base.server : sc.server; return k === 'ace' || k === 'serviceWinner' ? f.winner === srv : k === 'df' ? f.winner !== srv : true; });
     pad.innerHTML = `<div class="grp"><div class="lbl">Point to</div><button class="btn us ${f.winner === 0 ? 'gold' : ''}" data-w="0">${esc(nm[0])}</button><button class="btn them ${f.winner === 1 ? 'gold' : ''}" data-w="1">${esc(nm[1])}</button></div>
       ${f.winner !== null ? `<div class="sep"></div><div class="grp"><div class="lbl">How</div>${outs.map(([k, l]) => `<button class="btn sm ${f.outcome === k ? 'gold' : ''}" data-o="${k}">${esc(l)}</button>`).join('')}</div>` : ''}
       ${f.outcome && !['ace', 'df', 'serviceWinner'].includes(f.outcome) ? `<div class="sep"></div><div class="grp"><div class="lbl">Shot</div>${['FH', 'BH', 'Volley', 'Overhead'].map((w) => `<button class="btn sm ${f.wing === w ? 'gold' : ''}" data-g="${w}">${w}</button>`).join('')}</div>` : ''}
@@ -613,7 +997,8 @@ function renderPad() {
         outcome: o, winner, endedBy, wing, finalKind: ['ace', 'df', 'serviceWinner'].includes(o) ? 'serve' : f.wing === 'Volley' ? 'volley' : f.wing === 'Overhead' ? 'overhead' : 'ground',
         rally: o === 'df' ? 0 : ['ace', 'serviceWinner'].includes(o) ? 1 : Math.max(2, base.rally || S.cur.shots.length || 3), netApproach: f.wing === 'Volley' || f.wing === 'Overhead' ? endedBy : base.netApproach ?? null, shots: base.shots || S.cur.shots.map((s) => ({ ...s })), src: base.src === 'auto' ? 'confirmed' : 'manual' };
       void srv;
-      fixState = null; S.pending = null; hideToast(); confirmPoint(rec);
+      fixState = null; hideToast();
+      if (base.det != null) fixDetection(base.det, winner, KIND(o), rec); else addManual(rec);
     };
     return;
   }
@@ -622,13 +1007,13 @@ function renderPad() {
       : `<button class="btn ${S.cur.serve1In === false ? 'bad' : ''}" id="pFault">${S.cur.serve1In === false ? '2nd serve' : '1st serve fault'}</button>`}</div>
     <div class="sep"></div>
     <div class="grp"><button class="btn us" id="pW0">Point ${esc(nm[0])}</button><button class="btn them" id="pW1">Point ${esc(nm[1])}</button></div>
-    <div class="grp" style="margin-left:auto"><button class="btn" id="pUndo" ${S.points.length ? '' : 'disabled'}>Undo</button>${!demo ? `<button class="btn ${S.autoConfirm ? 'gold' : ''}" id="pHands" aria-pressed="${S.autoConfirm}">Hands-free</button>` : ''}</div>`;
+    <div class="grp" style="margin-left:auto"><button class="btn" id="pUndo" ${S.dets.length ? '' : 'disabled'}>Undo</button>${!demo ? `<button class="btn ${S.autoConfirm ? 'gold' : ''}" id="pHands" aria-pressed="${S.autoConfirm}">Hands-free</button>` : ''}</div>`;
   pad.querySelectorAll('[data-sp]').forEach((b) => (b.onclick = () => { S.speed = +b.dataset.sp; renderPad(); }));
   $('pFf') && ($('pFf').onclick = () => fastForward(12));
   $('pFault') && ($('pFault').onclick = () => { if (S.cur.serve1In === false) return; S.cur.serve1In = false; S.cur.serveNo = 2; renderPad(); });
   $('pW0').onclick = () => openFix({ winner: 0 }); $('pW1').onclick = () => openFix({ winner: 1 });
   $('pUndo').onclick = undoPoint;
-  $('pHands') && ($('pHands').onclick = () => { S.autoConfirm = !S.autoConfirm; renderPad(); toast(S.autoConfirm ? 'Hands-free on' : 'Hands-free off', S.autoConfirm ? "The tracker's call is saved without a tap. Fix any point from the Sheet tab." : 'Each call waits for Confirm.'); });
+  $('pHands') && ($('pHands').onclick = () => { S.autoConfirm = !S.autoConfirm; renderPad(); toast(S.autoConfirm ? 'Hands-free on' : 'Hands-free off', S.autoConfirm ? 'Every call saves itself. The ones it is unsure of are marked in the sheet, and a changeover can still readjust them.' : 'Calls it is sure of save themselves. The doubtful ones wait for Confirm.'); });
 }
 /** Demo only: play points out of sight to build up a match quickly (truth, no rendering). */
 function fastForward(nPts) {
@@ -638,7 +1023,8 @@ function fastForward(nPts) {
     const evs = sim.step(1 / 30);
     sim._f = (sim._f || 0) + 1;
     if (sim._f % 2 === 0) { const bodies = []; for (const i of [0, 1]) bodies[i] = bodyPoints(sim.players[i]); feedPose(sim.t, bodies); }
-    for (const e of evs) { if (e.type === 'bounce' && S.cur.lastHit) { const h = S.cur.lastHit; S.trk.history = sim.trail.map((p) => { const q = S.cam.project([p[1], p[2], p[3]]); return { t: p[0], u: q[0], v: q[1] }; }); } onSimEvent(e); if (e.type === 'pointEnd') done++; }
+    for (const e of evs) { if (e.type === 'bounce' && S.cur.lastHit) { S.trk.history = sim.trail.map((p) => { const q = S.cam.project([p[1], p[2], p[3]]); return { t: p[0], u: q[0], v: q[1] }; }); } onSimEvent(e); if (e.type === 'pointEnd') done++; }
+    const u = S.ump.tick(sim.t); if (u) onUmpire(u);
   }
   toast('Fast-forwarded', `${done} points played. ${S.alerts.length} trend${S.alerts.length === 1 ? '' : 's'} raised so far.`);
   S.dirty = true;
@@ -680,7 +1066,9 @@ function renderLive(st) {
       <div class="legend"><span><i style="background:#46D68C"></i>Deep</span><span><i style="background:#FFC24D"></i>Mid</span><span><i style="background:#FF5A5A"></i>Short</span><span><i style="background:#62B0E8"></i>Serve</span></div></div>
     <div class="card"><h3>This match</h3><div class="kpis">${kpi('1st serve in', pc(P[0].firstServeIn), nm[0], 'us')}${kpi('Winners', P[0].winners, `${P[0].ue} unforced errors`, 'us')}${kpi('Aces', P[0].aces, `${P[0].dfs} double faults`, 'us')}
       ${kpi('1st serve in', pc(P[1].firstServeIn), nm[1], 'them')}${kpi('Winners', P[1].winners, `${P[1].ue} unforced errors`, 'them')}${kpi('Aces', P[1].aces, `${P[1].dfs} double faults`, 'them')}</div></div>
-    <div class="card"><h3>Tracker health</h3><p class="note">${S.fps} fps · ${S.trk.best ? 'ball locked' : 'searching for the ball'} · ${S.mode === 'demo' ? 'pose from the simulation' : S.pose.ready ? 'two pose models running (near: full frame, far: up-scaled crop)' : 'pose model not loaded'}${S.cam?.calErr != null ? ` · calibration ±${S.cam.calErr.toFixed(1)} px` : ''}${acc != null ? `<br>Speed vs the simulation's truth: ±${acc.toFixed(1)} mph RMS over ${S.truthCmp.length} measured flights.` : ''}</p></div>`;
+    <div class="card"><h3>Tracker health</h3><p class="note">${S.fps} fps · ${S.trk.best ? 'ball locked' : 'searching for the ball'} · ${S.mode === 'demo' ? 'pose from the simulation' : S.pose.ready ? `two pose models ${S.pose.mode === 'worker' ? 'in a background worker' : 'on the page'} (near: lite, whole frame; far: full, up-scaled crop)` : 'pose model not loaded'}${S.cam?.calErr != null ? ` · calibration ±${S.cam.calErr.toFixed(1)} px` : ''}${acc != null ? `<br>Speed vs the simulation's truth: ±${acc.toFixed(1)} mph RMS over ${S.truthCmp.length} measured flights.` : ''}
+      <br>Camera: ${S.dets.length} detections · ${S.readjusted} readjusted at a changeover · ${S.points.filter((p) => p.src === 'inferred').length} missed points filled in · ${S.points.filter((p) => p.note && /call stands/.test(p.note)).length} calls the camera disagreed with${S.reid.ready() ? ' · shirts learned' : ''}
+      ${S.mode === 'demo' && S.sim ? `<br>Scoreboard ${esc(scoreLineNow())} · the simulation's truth ${esc(S.sim.score.setsLabel())} ${esc(S.sim.score.matchWinner === null ? S.sim.score.pointLabel() : '')}` : ''}</p></div>`;
   drawMini();
 }
 function drawMini() {
@@ -746,10 +1134,30 @@ function changeoverNotes(st) {
 }
 function renderSheet() {
   const rows = pointLogRows(S.points, names()), hd = rows[0].map(cellV);
-  const body = rows.slice(1).reverse().map((r, k) => { const p = S.points[S.points.length - 1 - k]; return `<tr class="${p?.pressure ? 'press' : ''}">${r.map((c) => { const v = cellV(c), s = c && typeof c === 'object' ? c.s : ''; return `<td class="${s === 'good' ? 'good' : s === 'bad' ? 'bad' : ''}">${esc(v)}</td>`; }).join('')}</tr>`; }).join('');
-  $('paneSheet').innerHTML = `<div class="card"><h3>Coach sheet <small>${S.points.length} points · updates every 3</small></h3><div class="sheetwrap"><table class="sheet"><thead><tr>${hd.map((h) => `<th>${esc(h)}</th>`).join('')}</tr></thead><tbody>${body || `<tr><td colspan="${hd.length}" style="padding:18px;color:#82828F">No points yet.</td></tr>`}</tbody></table></div></div>
+  // Any point can be fixed from here, not only from its own toast. The first column says which
+  // rows the reconciler is unsure of in words, so it does not lean on the row tint.
+  const fixable = new Set(S.dets.filter((d) => d.n != null).map((d) => d.n));
+  const body = rows.slice(1).reverse().map((r, k) => {
+    const p = S.points[S.points.length - 1 - k];
+    const can = p && fixable.has(p.n), doubt = can && p.conf != null && p.conf < 0.9;
+    const act = can ? `<td class="fixc">${doubt ? 'Check' : 'Fix'}</td>` : '<td class="fixc off">&mdash;</td>';
+    const attrs = can ? ` data-n="${p.n}" role="button" tabindex="0" aria-label="Fix point ${p.n}${doubt ? ', not sure' : ''}"` : '';
+    return `<tr class="${p?.pressure ? 'press' : ''}${doubt ? ' doubt' : ''}${can ? ' fixable' : ''}"${attrs}>${act}${r.map((c) => { const v = cellV(c), s = c && typeof c === 'object' ? c.s : ''; return `<td class="${s === 'good' ? 'good' : s === 'bad' ? 'bad' : ''}">${esc(v)}</td>`; }).join('')}</tr>`;
+  }).join('');
+  $('paneSheet').innerHTML = `<div class="card"><h3>Coach sheet <small>${S.points.length} points · tap a row to fix it</small></h3><div class="sheetwrap"><table class="sheet"><thead><tr><th></th>${hd.map((h) => `<th>${esc(h)}</th>`).join('')}</tr></thead><tbody>${body || `<tr><td colspan="${hd.length}" style="padding:18px;color:#82828F">No points yet.</td></tr>`}</tbody></table></div></div>
     <div class="row2"><button class="btn gold" id="shX">Excel (.xlsx)</button><button class="btn" id="shC">CSV</button><button class="btn" id="shT">Copy for Google Sheets</button></div>`;
   $('shX').onclick = exportXlsx; $('shC').onclick = exportCsv; $('shT').onclick = copyTsv;
+  const fixRow = (tr) => {
+    const n = +tr.dataset.n, i = S.dets.findIndex((d) => d.n === n), p = S.points[n - 1];
+    if (i < 0 || !p) return;
+    openFix({ ...p, det: i });
+    $('pad').scrollIntoView({ block: 'nearest' });
+    toast(`Fixing point ${n}`, `${p.scoreBefore} · set ${p.set}, game ${p.game}. Choose who won it below; later points re-score to match.`, [], 4200);
+  };
+  $('paneSheet').querySelectorAll('tr[data-n]').forEach((tr) => {
+    tr.onclick = () => fixRow(tr);
+    tr.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); fixRow(tr); } };
+  });
 }
 function renderShare() {
   const conn = !!S.sheets.url;
@@ -782,7 +1190,7 @@ window.__gtInit = (cfg) => {
   const saved = Array.isArray(cfg.points) ? cfg.points.slice().sort((x, y) => x.n - y.n) : [];
   // The host re-sends this after a WebView reload; never drop points charted since.
   if (saved.length >= S.points.length) S.points = saved;
-  S.score = MatchScore.replay(S.match.format, S.match.firstServer, S.points.map((p) => p.winner), S.match.nearAtStart);
+  resetDetections();
   S.alerts = detectTrends(S.points, names(), []);  // already raised before: do not re-announce
   if (S.mode) { S.dirty = true; renderPad(); toast('Match loaded', `${S.points.length} points · ${scoreLineNow()}`); return; }
   startSheet();

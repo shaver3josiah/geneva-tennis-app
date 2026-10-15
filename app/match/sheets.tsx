@@ -9,7 +9,7 @@ import { connectorPost, hasConnector, saveTeamSettings, subscribeTeamSettings } 
 import { Field } from '../../src/match/form';
 import type { TeamSettings } from '../../src/types';
 import { Body, Button, Card, CardTitle, Eyebrow, GhostButton, Screen } from '../../src/ui';
-import { color, radius } from '../../src/theme';
+import { color, radius, squircle } from '../../src/theme';
 
 const STEPS = [
   'On a computer, open script.new signed in to the Google account that should own the sheets. Delete the sample code and paste the script.',
@@ -222,6 +222,7 @@ const s = StyleSheet.create({
     padding: 12,
     marginBottom: 14,
     borderRadius: radius.card,
+    ...squircle,
     borderWidth: 1,
     borderColor: color.slate,
   },
@@ -249,6 +250,7 @@ const s = StyleSheet.create({
     marginTop: 12,
     padding: 12,
     borderRadius: radius.card,
+    ...squircle,
     borderWidth: 1,
     borderColor: 'rgba(70,214,140,0.45)',
     backgroundColor: 'rgba(70,214,140,0.08)',

@@ -4,7 +4,7 @@ import { StyleSheet, Text, View } from 'react-native';
 import type { TrendAlert } from '../tennis';
 import type { MatchClip } from '../types';
 import { Card, Empty, GhostButton } from '../ui';
-import { color, radius, type IconName } from '../theme';
+import { color, radius, type IconName, squircle } from '../theme';
 import { PoseClip } from './PoseClip';
 
 const SEVERITY: Record<TrendAlert['severity'], { word: string; icon: IconName; fg: string; line: string }> = {
@@ -112,10 +112,11 @@ const s = StyleSheet.create({
     gap: 4,
     borderWidth: 1,
     borderRadius: radius.badge,
+    ...squircle,
     paddingHorizontal: 7,
     paddingVertical: 2,
   },
-  chipText: { fontSize: 10.5, fontWeight: '800', letterSpacing: 0.8, textTransform: 'uppercase' },
+  chipText: { fontSize: 11, fontWeight: '700', letterSpacing: 0.4, textTransform: 'uppercase' },
   who: { flex: 1, fontSize: 12, color: color.textDim },
   title: { fontSize: 16, fontWeight: '800', color: color.chalk, lineHeight: 21 },
   detail: { fontSize: 14, lineHeight: 20, color: color.textBody, marginTop: 4 },
@@ -125,13 +126,14 @@ const s = StyleSheet.create({
     borderLeftWidth: 3,
     borderLeftColor: color.gold,
     borderRadius: 8,
+    ...squircle,
     paddingVertical: 10,
     paddingHorizontal: 12,
   },
   cueLabel: {
-    fontSize: 10.5,
-    fontWeight: '800',
-    letterSpacing: 1,
+    fontSize: 12,
+    fontWeight: '600',
+    letterSpacing: 0.6,
     textTransform: 'uppercase',
     color: color.goldHot,
     marginBottom: 3,

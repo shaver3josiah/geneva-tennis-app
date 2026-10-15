@@ -1,12 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import {
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  TextInput,
-  View,
-} from 'react-native';
+import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Redirect, Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useSession } from '../src/session';
@@ -28,9 +21,10 @@ import {
 } from '../src/data';
 import type { SessionEvent, WorkoutBlock, WorkoutKind, WorkoutTemplate } from '../src/types';
 import { Banner, Body, Button, Card, CardTitle, GhostButton, KeyboardForm, Segmented, Stepper } from '../src/ui';
-import { SESSION_TYPES, color, radius, semantic, type, typesOf, type SessionType } from '../src/theme';
+import { DayStepper, TemplatePicker, TimeStrip, TypePicker } from '../src/pickers';
+import { HOME_COURTS } from '../src/schedule';
+import { color, radius, semantic, type, typesOf, type SessionType, squircle } from '../src/theme';
 
-const HOME_COURTS = 'Geneva College tennis courts';
 const startOfDay = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate());
 
 /**
@@ -66,6 +60,9 @@ export default function Schedule() {
   }, [role]);
 
   const editing = params.eventId ? events.find((e) => e.id === params.eventId) : undefined;
+  // A practice from the plan screen: the whole team reads it and it names no athlete,
+  // so there is nobody to pick and nobody to require.
+  const team = editing?.audience === 'team';
 
   // --- form state -----------------------------------------------------------
   const [athleteIds, setAthleteIds] = useState<string[]>(
@@ -105,7 +102,7 @@ export default function Schedule() {
   // Fill the form from the event being edited, once it has arrived.
   useEffect(() => {
     if (loaded || !editing) return;
-    setAthleteIds([editing.athleteId]);
+    setAthleteIds(editing.athleteId ? [editing.athleteId] : []);
     setKind(editing.kind ?? 'individual');
     setSessionTypes(typesOf(editing));
     setName(editing.name);
@@ -151,7 +148,7 @@ export default function Schedule() {
   const tooManyShared = sharedSession && chosen.length > MAX_SHARED;
   const canSave =
     name.trim().length > 0 &&
-    chosen.length > 0 &&
+    (team || chosen.length > 0) &&
     writes <= MAX_SCHEDULED &&
     unshareable.length === 0 &&
     !tooManyShared;
@@ -206,8 +203,10 @@ export default function Schedule() {
       <Stack.Screen options={{ title: editing ? 'Edit session' : 'Add to the calendar' }} />
 
       {/* --- who ------------------------------------------------------------ */}
-      <Text style={s.label}>{editing ? 'Player' : 'Who is training'}</Text>
-      {roster.length === 0 ? (
+      <Text style={s.label}>{editing ? (team ? 'Who' : 'Player') : 'Who is training'}</Text>
+      {team ? (
+        <Body>The whole team. Everyone on the roster sees it.</Body>
+      ) : roster.length === 0 ? (
         <Body>Nobody is on the roster yet. Invite a player first.</Body>
       ) : (
         <View style={s.wrap}>
@@ -271,40 +270,7 @@ export default function Schedule() {
       {!editing && templates.length > 0 && (
         <>
           <Text style={s.label}>Start from a workout</Text>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.wrapRow}>
-            {templates.map((t) => (
-              <Pressable
-                key={t.id}
-                accessibilityRole="button"
-                accessibilityLabel={`Use ${t.name}`}
-                onPress={() => applyTemplate(t)}
-                style={({ pressed }) => [
-                  s.tpl,
-                  templateId === t.id && s.tplOn,
-                  pressed && { backgroundColor: color.inkHover },
-                ]}
-              >
-                {typesOf(t).map((k) => (
-                  <Ionicons
-                    key={k}
-                    name={SESSION_TYPES[k].icon}
-                    size={14}
-                    color={SESSION_TYPES[k].color}
-                  />
-                ))}
-                <Text style={s.tplName} numberOfLines={1}>
-                  {t.name}
-                </Text>
-                {/* A workout of nothing but reps totals zero minutes, so the block
-                    count stands in rather than a misleading "0 min". */}
-                <Text style={s.tplMin}>
-                  {t.totalMinutes > 0
-                    ? `${t.totalMinutes} min`
-                    : `${t.blocks.length} ${t.blocks.length === 1 ? 'block' : 'blocks'}`}
-                </Text>
-              </Pressable>
-            ))}
-          </ScrollView>
+          <TemplatePicker templates={templates} selected={templateId} onPick={applyTemplate} />
         </>
       )}
 
@@ -321,46 +287,7 @@ export default function Schedule() {
 
       <Text style={s.label}>Type</Text>
       <Text style={s.typeHint}>Pick as many as the session covers.</Text>
-      <View style={s.typeRow}>
-        {(Object.keys(SESSION_TYPES) as SessionType[]).map((k) => {
-          const t = SESSION_TYPES[k];
-          const on = sessionTypes.includes(k);
-          const last = on && sessionTypes.length === 1;
-          return (
-            <Pressable
-              key={k}
-              accessibilityRole="checkbox"
-              accessibilityState={{ checked: on, disabled: last }}
-              accessibilityLabel={t.label}
-              accessibilityHint={last ? 'A session keeps at least one type' : undefined}
-              onPress={() =>
-                setSessionTypes((cur) => {
-                  // The last one standing stays on: a session with no category has no
-                  // primary `type` to write, and the calendar has nothing to tint with.
-                  if (cur.includes(k)) return cur.length === 1 ? cur : cur.filter((x) => x !== k);
-                  // Appended, so the first pick stays the primary one.
-                  return [...cur, k];
-                })
-              }
-              style={({ pressed }) => [
-                s.typeBtn,
-                on && { borderColor: t.color, backgroundColor: color.inkHover },
-                pressed && !on && { backgroundColor: color.inkHover },
-              ]}
-            >
-              {/* Four of the six categories are greys, so the tick carries the on state
-                  rather than the colour, and the category's own icon stays put. */}
-              {on ? (
-                <Ionicons name="checkmark-circle" size={13} color={t.color} style={s.typeTick} />
-              ) : null}
-              <Ionicons name={t.icon} size={17} color={on ? t.color : color.textDim} />
-              <Text style={[s.typeLabel, on && { color: color.chalk }]} numberOfLines={2}>
-                {t.label}
-              </Text>
-            </Pressable>
-          );
-        })}
-      </View>
+      <TypePicker value={sessionTypes} onChange={setSessionTypes} />
 
       <Text style={s.label}>Who runs it</Text>
       <Segmented
@@ -375,27 +302,7 @@ export default function Schedule() {
 
       {/* --- when ----------------------------------------------------------- */}
       <Text style={s.label}>Day</Text>
-      <View style={s.dayRow}>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Previous day"
-          onPress={() => setWhen((d) => new Date(d.getTime() - 864e5))}
-          style={({ pressed }) => [s.dayBtn, pressed && { backgroundColor: color.inkHover }]}
-        >
-          <Ionicons name="chevron-back" size={18} color={color.chalk} />
-        </Pressable>
-        <Text style={s.dayText}>
-          {when.toLocaleDateString([], { weekday: 'long', month: 'short', day: 'numeric' })}
-        </Text>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Next day"
-          onPress={() => setWhen((d) => new Date(d.getTime() + 864e5))}
-          style={({ pressed }) => [s.dayBtn, pressed && { backgroundColor: color.inkHover }]}
-        >
-          <Ionicons name="chevron-forward" size={18} color={color.chalk} />
-        </Pressable>
-      </View>
+      <DayStepper value={when} onChange={setWhen} />
 
       <Text style={s.label}>Start</Text>
       <TimeStrip value={when} onChange={setWhen} />
@@ -628,63 +535,14 @@ function EditActions({
   );
 }
 
-// --- time -------------------------------------------------------------------
-
-/**
- * Every quarter hour from 6am to 9pm, as taps. A wheel picker is a native module this
- * project does not carry, and a text field makes a coach summon a keypad to type a
- * time he picks from the same six slots every week. The list scrolls to where he
- * already is.
- */
-function TimeStrip({ value, onChange }: { value: Date; onChange: (d: Date) => void }) {
-  const slots = useMemo(() => {
-    const out: { h: number; m: number; label: string }[] = [];
-    for (let h = 6; h <= 21; h++) {
-      for (const m of [0, 15, 30, 45]) {
-        const d = new Date(2000, 0, 1, h, m);
-        out.push({ h, m, label: d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) });
-      }
-    }
-    return out;
-  }, []);
-
-  return (
-    <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.wrapRow}>
-      {slots.map((t) => {
-        const on = value.getHours() === t.h && value.getMinutes() === t.m;
-        return (
-          <Pressable
-            key={t.label}
-            accessibilityRole="radio"
-            accessibilityState={{ selected: on }}
-            accessibilityLabel={t.label}
-            onPress={() => {
-              const d = new Date(value);
-              d.setHours(t.h, t.m, 0, 0);
-              onChange(d);
-            }}
-            style={({ pressed }) => [
-              s.time,
-              on && s.timeOn,
-              pressed && !on && { backgroundColor: color.inkHover },
-            ]}
-          >
-            <Text style={[s.timeText, on && { color: color.night }]}>{t.label}</Text>
-          </Pressable>
-        );
-      })}
-    </ScrollView>
-  );
-}
-
 const s = StyleSheet.create({
   page: { flex: 1, backgroundColor: semantic.surfacePage },
   pad: { padding: 16, paddingBottom: 48 },
 
   label: {
-    fontSize: 11,
-    fontWeight: '800',
-    letterSpacing: 1.4,
+    fontSize: 12,
+    fontWeight: '600',
+    letterSpacing: 0.6,
     textTransform: 'uppercase',
     color: color.textFaint,
     marginBottom: 8,
@@ -695,6 +553,7 @@ const s = StyleSheet.create({
     borderWidth: 1,
     borderColor: semantic.borderStrong,
     borderRadius: radius.input,
+    ...squircle,
     color: color.chalk,
     fontSize: 16,
     minHeight: 48,
@@ -712,6 +571,7 @@ const s = StyleSheet.create({
     minHeight: 44,
     paddingHorizontal: 13,
     borderRadius: radius.pill,
+    ...squircle,
     borderWidth: 1,
     borderColor: semantic.borderStrong,
     backgroundColor: semantic.surfaceCard,
@@ -719,66 +579,7 @@ const s = StyleSheet.create({
   pillOn: { backgroundColor: color.gold, borderColor: color.gold },
   pillText: { fontSize: 13, fontWeight: '700', color: color.textBody },
 
-  tpl: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 7,
-    minHeight: 44,
-    maxWidth: 220,
-    paddingHorizontal: 12,
-    borderRadius: radius.card,
-    borderWidth: 1,
-    borderColor: semantic.borderStrong,
-    backgroundColor: semantic.surfaceCard,
-  },
-  tplOn: { borderColor: color.goldHot },
-  tplName: { fontSize: 13.5, fontWeight: '700', color: color.chalk, flexShrink: 1 },
-  tplMin: { fontSize: 11.5, color: color.textDim },
-
   typeHint: { ...type.meta, marginBottom: 8, marginTop: -2 },
-  // Six categories will not sit across a phone in one row, so they wrap three at a
-  // time. flexBasis rather than a width, so the last row still fills the space.
-  typeRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
-  typeBtn: {
-    flexGrow: 1,
-    flexBasis: '30%',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 4,
-    minHeight: 64,
-    paddingHorizontal: 4,
-    borderRadius: radius.card,
-    borderWidth: 1,
-    borderColor: semantic.borderStrong,
-    backgroundColor: semantic.surfaceInput,
-  },
-  typeTick: { position: 'absolute', top: 5, right: 5 },
-  typeLabel: { fontSize: 10.5, fontWeight: '700', color: color.textDim, textAlign: 'center' },
-
-  dayRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    backgroundColor: semantic.surfaceInput,
-    borderWidth: 1,
-    borderColor: semantic.borderStrong,
-    borderRadius: radius.card,
-    padding: 3,
-  },
-  dayBtn: { width: 48, height: 44, alignItems: 'center', justifyContent: 'center', borderRadius: radius.chip },
-  dayText: { flex: 1, textAlign: 'center', fontSize: 15, fontWeight: '800', color: color.chalk },
-
-  time: {
-    minHeight: 44,
-    justifyContent: 'center',
-    paddingHorizontal: 13,
-    borderRadius: radius.pill,
-    borderWidth: 1,
-    borderColor: semantic.borderStrong,
-    backgroundColor: semantic.surfaceCard,
-  },
-  timeOn: { backgroundColor: color.gold, borderColor: color.gold },
-  timeText: { fontSize: 13, fontWeight: '700', color: color.textBody },
 
   dates: { fontSize: 12.5, color: color.textDim, marginTop: 8, lineHeight: 18 },
 

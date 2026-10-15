@@ -3,7 +3,7 @@ import { StyleSheet, Text, View } from 'react-native';
 import Svg, { Circle, G, Line } from 'react-native-svg';
 import { useReducedMotion } from 'react-native-reanimated';
 import { GhostButton, Segmented } from '../ui';
-import { color, semantic } from '../theme';
+import { color, semantic, squircle } from '../theme';
 
 /**
  * A trend's body shape, replayed from pose keyframes: no video ever leaves the court.
@@ -166,6 +166,7 @@ const s = StyleSheet.create({
     height: 280,
     backgroundColor: color.night,
     borderRadius: 12,
+    ...squircle,
     borderWidth: 1,
     borderColor: semantic.border,
     overflow: 'hidden',

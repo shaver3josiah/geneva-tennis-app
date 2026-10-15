@@ -18,7 +18,6 @@ import {
   readPrefsOnce,
   savePrefs,
   hasConsent,
-  isAdult,
   setConsent,
   findInvite,
   claimInvite,
@@ -36,18 +35,18 @@ interface Session {
   /** The athlete this account is attached to. For the coach, whoever is first on the
    *  roster — use `athletesById` when the athlete a screen means is a specific one. */
   athlete: Athlete | null;
-  /** Every athlete this account can see. One entry for a family, the roster for the coach. */
+  /** Every athlete this account can see. One entry for a player, the roster for the coach. */
   athletesById: Record<string, Athlete>;
   /** Every coach, oldest claim first. Only a coach's session fills it. */
   coaches: Coach[];
-  /** This account is an adult player (18+, no guardian) and manages their own consent. */
-  adult: boolean;
   /** Look the account up again: its role, its athlete and anything still open to claim.
    *  Claiming coach access changes the answer without changing the auth user. */
   refresh: () => Promise<void>;
   prefs: UserPrefs;
   /** False until auth has reported in and the role lookup has finished. */
   ready: boolean;
+  /** Granted by the player themselves at first sign-in (see lookup). False only while that
+   *  write has not landed, which is what the "Messaging is not on yet" fallback is for. */
   consent: boolean;
   /** Signed in, but the address has not been confirmed yet — nothing will resolve. */
   needsVerification: boolean;
@@ -68,11 +67,11 @@ const Ctx = createContext<Session | null>(null);
  * Who is this, and is there anything still open for their address to claim?
  *
  * A freshly verified account matches no uid field on any athlete, so the lookup falls back
- * to the invitation naming its address and claims the slot(s) there. An adult player
- * (invited with no guardian) names the same address in BOTH slots, so they are claimed one
- * write at a time, guardian then player — and if the second write never landed, a later
- * lookup finishes the job instead of leaving them half-attached. Once both are theirs, an
- * adult with no consent on record grants it, since there is no guardian to do it.
+ * to the invitation naming its address and claims the slots there. A player is named in
+ * BOTH slots, so they are claimed one write at a time, guardian then player — and if the
+ * second write never landed, a later lookup finishes the job instead of leaving them
+ * half-attached. Once the guardian slot is theirs, a player with no consent on record
+ * grants it: every athlete is 18+, and the rules let only that slot write it.
  *
  * `stale` is asked before each write: a sign-out mid-lookup must not claim anything.
  */
@@ -88,7 +87,7 @@ async function lookup(user: User, stale: () => boolean): Promise<{ role: Role; a
     // the claim is denied for a user who has genuinely just clicked the link.
     await user.getIdToken(true).catch(() => {});
     invite = await findInvite(email);
-  } else if (found.athlete.adult) {
+  } else if (!found.athlete.playerUid) {
     const a = found.athlete;
     const fields = (['guardianUid', 'playerUid'] as const).filter(
       (f) => a[f] === '' && (f === 'guardianUid' ? a.guardianEmail : a.playerEmail) === email
@@ -101,8 +100,8 @@ async function lookup(user: User, stale: () => boolean): Promise<{ role: Role; a
   }
 
   const a = found.athlete;
-  if (a && !stale() && isAdult(a) && a.guardianUid === user.uid && !hasConsent(a)) {
-    await setConsent(a.id, true).catch((e) => console.warn('[gt] adult consent failed:', e));
+  if (a && !stale() && a.guardianUid === user.uid && !hasConsent(a)) {
+    await setConsent(a.id, true).catch((e) => console.warn('[gt] consent failed:', e));
   }
   return found;
 }
@@ -157,8 +156,8 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     return subscribeCoaches(setCoaches);
   }, [user?.uid, role]);
 
-  // Consent has to be live, not fetched once: when a parent revokes it on her phone,
-  // the player's composer should lock on theirs without either of them relaunching.
+  // Live, not fetched once: the consent written at sign-in, and anything the coach changes
+  // on the record, reach the screens without a relaunch.
   useEffect(() => {
     if (!athlete?.id) return;
     return subscribeAthlete(athlete.id, (a) => a && setAthlete(a));
@@ -275,7 +274,6 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       athlete,
       athletesById,
       coaches,
-      adult: isAdult(athlete),
       refresh,
       prefs,
       ready,
@@ -319,7 +317,7 @@ export function useSession(): Session {
 }
 
 /**
- * Display names for the three people on a given athlete's threads. Pass the athleteId
+ * Display names for the two people on a given athlete's thread. Pass the athleteId
  * the screen is actually about — a coach with two athletes must not label both threads
  * with whichever athlete happened to load first. The coach is one label for the whole
  * staff (COACH_NAME), because a thread may name several of them.
@@ -329,7 +327,6 @@ export function useNames(athleteId?: string) {
   const a = (athleteId ? athletesById[athleteId] : null) ?? athlete;
   return {
     coach: COACH_NAME,
-    parent: a?.guardianName ?? 'Parent',
     player: a?.playerName ?? 'Player',
   };
 }

@@ -177,7 +177,7 @@ export default function WorkflowScreen() {
           html: workflow.html,
           // Both platforms get a real origin. Android needs one or the page is opaque
           // and its own inline script and storage are blocked. iOS was happy with
-          // about:blank until a worksheet asked for the microphone: getUserMedia is
+          // about:blank until a worksheet asked for the camera: getUserMedia is
           // offered only to a secure context, and an opaque origin is not one, so the
           // Match Tracker would have found no navigator.mediaDevices to call, and no
           // camera.
@@ -191,15 +191,14 @@ export default function WorkflowScreen() {
         allowFileAccessFromFileURLs={false}
         allowUniversalAccessFromFileURLs={false}
         setSupportMultipleWindows={false}
-        // The Match Tracker watches the court and listens for the racket. It runs on the
-        // origin this WebView is already on, so a capture request from it is granted and
-        // one from anywhere else still prompts. It does not skip the OS:
-        // iOS asks the first time, using the two usage strings in app.json, and Android's
-        // WebView routes the request through RECORD_AUDIO and CAMERA. Both of those are
-        // declared in app.json — the microphone via expo-audio's `recordAudioAndroid`,
-        // which used to be false, and the camera via `android.permissions`. Without the
-        // manifest entry the WebView's own prompt is refused instantly and the page finds
-        // no stream, which looks exactly like a broken page.
+        // The Match Tracker watches the court through the camera. It never asks for the
+        // microphone, and the app declares none. It runs on the origin this WebView is
+        // already on, so a capture request from it is granted and one from anywhere else
+        // still prompts. It does not skip the OS: iOS asks the first time, using the
+        // camera usage string in app.json, and Android's WebView routes the request
+        // through CAMERA, which is declared in app.json via `android.permissions`. Without
+        // the manifest entry the WebView's own prompt is refused instantly and the page
+        // finds no stream, which looks exactly like a broken page.
         mediaCapturePermissionGrantType="grantIfSameHostElsePrompt"
         allowsInlineMediaPlayback
         mediaPlaybackRequiresUserAction={false}

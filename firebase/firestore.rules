@@ -331,8 +331,8 @@ service cloud.firestore {
     // ---------------------------------------------------------------
     // NOTE: `read` covers list queries, and rules never filter — the client must
     // query in a shape the rule can satisfy for EVERY document it could return, or
-    // the whole query is denied. src/data.ts runs two: one on athleteId, one on
-    // memberUids, which are the two branches below.
+    // the whole query is denied. src/data.ts runs three: one on athleteId, one on
+    // memberUids and one on audience == 'team', one per branch below.
     //
     // A coached session is ONE document shared by several athletes, not a copy per
     // athlete, so "who may read this" cannot be derived from a single athleteId any
@@ -342,6 +342,13 @@ service cloud.firestore {
     // his word for it: see audienceOk below.
     match /events/{eid} {
       allow read: if isCoach()
+                  // The team branch: practices and fixtures, read by every roster member
+                  // (isMember, below with /matches). FIRST, before anything that get()s
+                  // an athlete: a team event names no athlete, so resource.data.athleteId
+                  // would be a missing key there. src/data.ts queries audience == 'team'.
+                  || ('audience' in resource.data
+                      && resource.data.audience == 'team'
+                      && isMember())
                   // The shared branch. Covers every athlete on a coached session.
                   || ('memberUids' in resource.data
                       && request.auth.uid in resource.data.memberUids)
@@ -354,9 +361,12 @@ service cloud.firestore {
 
       // Nothing below applies to an event with no athleteIds, so every event written
       // before coached sessions were shared keeps working exactly as it did.
+      // A team event has no athleteIds, so audienceWritten passes it as it does any
+      // single-athlete session. `audience` itself may only ever say 'team'.
       allow create, update: if isCoach()
         && audienceWritten(request.resource.data)
-        && typesOk(request.resource.data);
+        && typesOk(request.resource.data)
+        && (!('audience' in request.resource.data) || request.resource.data.audience == 'team');
       allow delete: if isCoach();
     }
 

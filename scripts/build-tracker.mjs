@@ -17,8 +17,8 @@ import { dirname, join } from 'node:path';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const OUT = join(ROOT, 'scripts', 'worksheets', 'match-tracker.html');
-const SHARED = ['score', 'stats', 'trends', 'xlsx', 'sheets'].map((f) => join(ROOT, 'src', 'tennis', `${f}.js`));
-const OWN = ['engine', 'vision', 'app'].map((f) => join(ROOT, 'tracker', `${f}.js`));
+const SHARED = ['score', 'reconcile', 'umpire', 'stats', 'trends', 'xlsx', 'sheets'].map((f) => join(ROOT, 'src', 'tennis', `${f}.js`));
+const OWN = ['engine', 'flight', 'ballnet', 'vision', 'app'].map((f) => join(ROOT, 'tracker', `${f}.js`));
 
 const read = (p) => readFileSync(p, 'utf8').replace(/\r\n/g, '\n');
 const strip = (src) =>
@@ -31,7 +31,7 @@ export function render() {
   for (const p of [...SHARED, ...OWN]) if (!existsSync(p)) throw new Error(`missing ${p}`);
   const parts = [
     ...SHARED.map((p) => `/* ==== ${p.slice(ROOT.length + 1).replace(/\\/g, '/')} ==== */\n${strip(read(p))}`),
-    ...OWN.map((p) => `/* ==== ${p.slice(ROOT.length + 1).replace(/\\/g, '/')} ==== */\n${read(p)}`),
+    ...OWN.map((p) => `/* ==== ${p.slice(ROOT.length + 1).replace(/\\/g, '/')} ==== */\n${strip(read(p))}`),
   ];
   // "</script" inside a string would end the inline script early.
   const js = parts.join('\n').replace(/<\/script/gi, '<\\/script');

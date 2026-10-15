@@ -5,8 +5,8 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useSession } from './session';
 import { COACH_NAME, backend } from './firebase';
 import { claimCoach } from './data';
-import { Button, KeyboardForm } from './ui';
-import { color, radius, semantic, type } from './theme';
+import { Button, GhostButton, KeyboardForm } from './ui';
+import { color, radius, semantic, type, squircle } from './theme';
 
 /** Shown on a refused claim. Wrong code, or an address Firebase has not marked verified. */
 const WRONG_CODE = 'That code is not right. Ask the head coach or the app admin.';
@@ -179,7 +179,7 @@ export function Pending() {
         <Text style={s.diagNote}>Backend: {backend.label}</Text>
       </View>
 
-      <Button label="Sign out" onPress={signOut} />
+      <GhostButton label="Sign out" icon="log-out-outline" onPress={signOut} />
     </KeyboardForm>
   );
 }
@@ -196,13 +196,14 @@ const s = StyleSheet.create({
     borderWidth: 1,
     borderColor: semantic.border,
     borderRadius: radius.cardLg,
+    ...squircle,
     padding: 16,
   },
   coachTitle: { fontSize: 17, fontWeight: '800', color: color.chalk, marginBottom: 6 },
   label: {
-    fontSize: 11,
-    fontWeight: '800',
-    letterSpacing: 1.4,
+    fontSize: 12,
+    fontWeight: '600',
+    letterSpacing: 0.6,
     textTransform: 'uppercase',
     color: color.textDim,
     marginBottom: 6,
@@ -213,6 +214,7 @@ const s = StyleSheet.create({
     borderWidth: 1,
     borderColor: semantic.borderStrong,
     borderRadius: radius.input,
+    ...squircle,
     color: color.chalk,
     fontSize: 16,
     minHeight: 48,
@@ -226,9 +228,9 @@ const s = StyleSheet.create({
     marginBottom: 16,
   },
   diagLabel: {
-    fontSize: 10,
-    fontWeight: '800',
-    letterSpacing: 1.2,
+    fontSize: 11,
+    fontWeight: '600',
+    letterSpacing: 0.6,
     textTransform: 'uppercase',
     color: color.textFaint,
     marginBottom: 4,

@@ -20,7 +20,8 @@ export type ShotKind = 'serve' | 'return' | 'ground' | 'volley' | 'overhead' | '
 export type Depth = 'deep' | 'mid' | 'short' | 'out' | 'net';
 export type Direction = 'CC' | 'MID' | 'DTL';
 export type ServePlacement = 'Wide' | 'Body' | 'T';
-export type Outcome = 'ace' | 'df' | 'serviceWinner' | 'winner' | 'ue' | 'fe';
+/** unseen: a point the camera missed, added by the reconciler to keep the score right. */
+export type Outcome = 'ace' | 'df' | 'serviceWinner' | 'winner' | 'ue' | 'fe' | 'unseen';
 export type Side = 'deuce' | 'ad';
 
 /** Body-shape numbers measured from the pose model around one stroke. All optional:
@@ -113,8 +114,11 @@ export interface PointRecord {
   durSec?: number | null;
   /** Epoch ms when the point ended. */
   at: number;
-  /** Who decided the outcome: the tracker alone, a person, or a person confirming the tracker. */
-  src: 'auto' | 'manual' | 'confirmed';
+  /** Who decided the outcome: the tracker alone, a person, a person confirming the tracker,
+   *  or the reconciler filling in a point the camera missed. */
+  src: 'auto' | 'manual' | 'confirmed' | 'inferred';
+  /** The reconciler's posterior for this winner, 0-1. Absent on points a person decided. */
+  conf?: number | null;
   /** Optional free-text tag from the charter ("let cord", "foot fault"). */
   note?: string | null;
 }
@@ -309,3 +313,142 @@ export declare function summaryRows(stats: MatchStats, names: [string, string]):
 /** The full workbook: Summary, Points, Shots, Serve Map, Trends. */
 export declare function matchWorkbook(meta: MatchMeta, points: PointRecord[], alerts?: TrendAlert[]): XSheet[];
 export declare function matchFileName(meta: MatchMeta, ext: 'xlsx' | 'csv'): string;
+
+// ---- reconcile.js: the score the players are playing, decoded from noisy evidence -------
+
+export type End = 'near' | 'far';
+
+/** What the camera (or a person) saw about one point. Every field is optional. */
+export interface PointEvidence {
+  /** Probability player 0 / the near-end player won the rally, before any rule is applied. */
+  p0?: number;
+  pNear?: number;
+  /** The camera's read of the last bounce: margin inside the line (m, negative = out) and its error. */
+  call?: { hitter?: PlayerIdx; hitterEnd?: End; margin: number; sigma: number };
+  /** Probabilities that the point was an ace / a double fault. */
+  ace?: number;
+  df?: number;
+  serverEnd?: { end: End; conf: number };
+  server?: { who: PlayerIdx; conf: number };
+  side?: { side: Side; conf: number };
+  /** Who is at the camera end (shirt-colour re-identification). */
+  near?: { who: PlayerIdx; conf: number };
+  /** Seen after this point: did the players change ends before the next one? */
+  ends?: { changed: boolean; conf: number };
+  /** Seconds between this point ending and the next one starting. */
+  pauseAfter?: number;
+  /** The server's own call of the score before this point: games at a game's first point, else points. */
+  announced?: { games?: [number, number]; points?: string; conf: number };
+  /** A confirmed score after this point (MatchScore.setsLabel()). */
+  after?: { sets: string; conf: number };
+  /** This detection's own chance of not being a point at all (default RECONCILE_DEFAULTS.pSpurious). */
+  pSpurious?: number;
+  /** The call already shown for this point: kept unless evidence moves it. */
+  keep?: PlayerIdx;
+  /** A person decided this point. Never overruled. */
+  fixed?: PlayerIdx;
+  kind?: 'ace' | 'df' | 'rally';
+}
+
+export interface Decision {
+  i: number;
+  server: PlayerIdx;
+  /** Who was at the camera end for this point, as decoded. */
+  near: PlayerIdx;
+  spurious: boolean;
+  winner: PlayerIdx | null;
+  kind: 'ace' | 'df' | 'rally' | null;
+  /** A point the camera missed, played after this one, and who won it. */
+  insertedAfter: PlayerIdx | null;
+  /** Posterior of this decision. */
+  conf: number;
+  pWin0: number;
+  pSpurious: number;
+  pMissedAfter: number;
+  /** The camera read the last ball confidently the other way: the players' call stood. */
+  questionable: boolean;
+  /** Too close for the camera to call. */
+  close: boolean;
+  /** Worth a person's tap. */
+  ask: boolean;
+  notes: string[];
+}
+
+export interface ReconcileResult {
+  points: Decision[];
+  winners: PlayerIdx[];
+  score: MatchScore;
+  logLikelihood: number;
+  /** The confirmed points cannot all be true under the rules. */
+  conflict: boolean;
+}
+
+export interface ReconcileOptions {
+  pSpurious?: number;
+  pMissed?: number;
+  cameraTrust?: number;
+  questionable?: number;
+  askBelow?: number;
+  prune?: number;
+}
+export declare const RECONCILE_DEFAULTS: Required<ReconcileOptions>;
+export declare function normalCdf(z: number): number;
+export declare function reconcile(format: MatchFormat, firstServer: PlayerIdx, nearAtStart: PlayerIdx, evidence: PointEvidence[], options?: ReconcileOptions): ReconcileResult;
+
+export interface Shown { spurious: boolean; winner: PlayerIdx | null; kind: Decision['kind']; insertedAfter: PlayerIdx | null }
+export interface Adjustment { i: number; from: Shown; to: Decision; anchor: 'ends' | 'server' | 'pause' | 'person' }
+export declare class Reconciler {
+  constructor(format: MatchFormat, firstServer: PlayerIdx, nearAtStart: PlayerIdx, options?: ReconcileOptions);
+  evidence: PointEvidence[];
+  shown: Shown[];
+  add(ev: PointEvidence): { point: Decision; adjustments: Adjustment[]; anchor: Adjustment['anchor'] | null; result: ReconcileResult };
+  fix(i: number, winner: PlayerIdx, kind?: Decision['kind']): { adjustments: Adjustment[]; result: ReconcileResult };
+  pop(): void;
+}
+
+// ---- umpire.js: hits and bounces into points ----------------------------------------------
+
+export interface UmpireDraft {
+  serverEnd: End;
+  side: Side;
+  serve1In: boolean;
+  serveNo: 1 | 2;
+  outcome: Outcome;
+  /** null when the camera saw nothing that says (a point it lost track of). */
+  winnerEnd: End | null;
+  endedByEnd: End;
+  rally: number;
+  how: 'df' | 'unreturned' | 'net' | 'noBounce' | 'quiet' | 'lost';
+  startT: number;
+  endT: number;
+  /** The last serve's contact (s), where Hindsight starts its re-read. */
+  serveT: number;
+  bounce: { x: number; y: number; margin: number; sigma: number } | null;
+}
+export interface UmpirePoint { evidence: PointEvidence; draft: UmpireDraft }
+export declare const UMPIRE_DEFAULTS: Record<string, number>;
+export declare function serveSide(serverEnd: End, x: number): Side;
+export declare function serviceMargin(serverEnd: End, side: Side, x: number, y: number): number;
+export declare function rallyMargin(hitterEnd: End, x: number, y: number): number;
+export declare class Umpire {
+  constructor(options?: Partial<typeof UMPIRE_DEFAULTS>);
+  sigmaAt(y: number): number;
+  hit(h: { t: number; end: End; x: number; y: number; overhead?: boolean }): UmpirePoint | null;
+  bounce(b: { t: number; x: number; y: number }): UmpirePoint | null;
+  tick(t: number): UmpirePoint | null;
+}
+export declare const HINDSIGHT_DEFAULTS: Record<string, unknown>;
+/** Wraps an Umpire; hands each point back re-read (and merged with the next when play went on) once the next one closes. */
+export declare class Hindsight {
+  constructor(umpire: Umpire, options?: Record<string, unknown>);
+  serve(s: { t: number; end: End; x: number; y: number }): UmpirePoint | null;
+  hit(h: { t: number; end: End; x: number; y: number; overhead?: boolean }): UmpirePoint | null;
+  bounce(b: { t: number; x: number; y: number }): UmpirePoint | null;
+  tick(t: number): UmpirePoint | null;
+  flush(): UmpirePoint | null;
+}
+export declare class PlayerReId {
+  learn(who: PlayerIdx, rgb: [number, number, number]): void;
+  ready(): boolean;
+  classify(rgb: [number, number, number]): { who: PlayerIdx; conf: number } | null;
+}

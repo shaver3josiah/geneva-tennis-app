@@ -1,32 +1,16 @@
 import { Redirect } from 'expo-router';
 import { Tabs } from 'expo-router/js-tabs';
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { useEffect, useState } from 'react';
 import { StyleSheet } from 'react-native';
 import { useSession } from '../../src/session';
-import { subscribeThreads } from '../../src/data';
 import { color, semantic } from '../../src/theme';
 import { Loading } from '../../src/ui';
 import { Pending } from '../../src/Pending';
 import { RewardsIntro } from '../../src/RewardsIntro';
 import { readState } from '../../src/rewards';
 
-/** Unread is approximated by "threads you can see" until read receipts exist.
- *  ponytail: a real per-thread lastRead pointer is a schema change and a rules change.
- *  Add it when someone complains the badge is wrong, not before. */
-function useThreadCount() {
-  const { user } = useSession();
-  const [n, setN] = useState(0);
-  useEffect(() => {
-    if (!user) return;
-    return subscribeThreads(user.uid, (t) => setN(t.length));
-  }, [user?.uid]);
-  return n;
-}
-
 export default function TabsLayout() {
   const { user, ready, needsVerification, notInvited, role, prefs } = useSession();
-  const threads = useThreadCount();
 
   if (!ready) return <Loading />;
   if (!user) return <Redirect href="/sign-in" />;
@@ -42,7 +26,7 @@ export default function TabsLayout() {
       screenOptions={{
         headerStyle: { backgroundColor: semantic.surfaceBand },
         headerTintColor: color.chalk,
-        headerTitleStyle: { color: color.chalk, fontWeight: '800' },
+        headerTitleStyle: { color: color.chalk, fontWeight: '700' },
         headerShadowVisible: false,
         sceneStyle: { backgroundColor: semantic.surfacePage },
         tabBarStyle: {
@@ -56,7 +40,9 @@ export default function TabsLayout() {
         // textMute measured 4.04 on the tab bar. textFaint is 4.85 and is the next
         // token up, so the inactive label clears AA without going near the active gold.
         tabBarInactiveTintColor: color.textFaint,
-        tabBarLabelStyle: { fontSize: 10.5, fontWeight: '700', letterSpacing: 0.8 },
+        // Untracked: six labels share 375pt, and the 0.8 tracking this had cut "Messages"
+        // and "Workouts" down to "Messag…" on the narrowest phones.
+        tabBarLabelStyle: { fontSize: 10.5, fontWeight: '600' },
       }}
     >
       <Tabs.Screen
@@ -64,9 +50,9 @@ export default function TabsLayout() {
         options={{
           title: 'Messages',
           tabBarIcon: ({ color: c, size }) => <Ionicons name="chatbubble-outline" size={size} color={c} />,
-          tabBarBadge: threads > 0 ? threads : undefined,
-          // night on gold is 7.0:1; white on gold is 2.8:1 and fails.
-          tabBarBadgeStyle: { backgroundColor: color.gold, color: color.night, fontSize: 10 },
+          // No badge. The only number available was "threads you can see", which never
+          // goes down, so it read as unread messages that did not exist. A per-thread
+          // lastRead pointer (schema + rules change) is what would earn one back.
         }}
       />
       <Tabs.Screen

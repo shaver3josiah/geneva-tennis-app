@@ -6,13 +6,14 @@
  * one stick, and it needs no new dependency: `expo/config-plugins` already ships
  * inside the `expo` package.
  *
- * 1. CAMERA AND RECORD_AUDIO SILENTLY REQUIRE HARDWARE. Android's rule is that
- *    declaring either permission implies `<uses-feature required="true">` for the
- *    matching hardware unless the manifest says otherwise, and Play uses that to
- *    decide which devices may install the app. Left alone, every Chromebook and every
- *    tablet without a microphone is filtered out of the listing — and the one tool
- *    that uses this hardware, the Match Tracker, is optional, not the app. The app's
- *    actual job, a team messaging and scheduling, needs neither.
+ * 1. CAMERA SILENTLY REQUIRES HARDWARE. Android's rule is that declaring the
+ *    permission implies `<uses-feature required="true">` for the matching hardware
+ *    unless the manifest says otherwise, and Play uses that to decide which devices
+ *    may install the app. Left alone, every Chromebook and every tablet without a
+ *    camera is filtered out of the listing — and the one tool that uses this
+ *    hardware, the Match Tracker, is optional, not the app. The app's actual job, a
+ *    team messaging and scheduling, does not need it. The app uses no microphone, and
+ *    `android.blockedPermissions` in app.json keeps it that way.
  *
  *    `camera.autofocus` is listed separately because CAMERA implies that one too.
  *
@@ -32,7 +33,6 @@ const { withAndroidManifest } = require('expo/config-plugins');
 const OPTIONAL_FEATURES = [
   'android.hardware.camera',
   'android.hardware.camera.autofocus',
-  'android.hardware.microphone',
 ];
 
 const DROP_PERMISSIONS = ['android.permission.SYSTEM_ALERT_WINDOW'];

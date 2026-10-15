@@ -2,11 +2,13 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import { useSession } from '../../src/session';
-import { computeStats, FORMATS, pointLogRows, type PointRecord } from '../../src/tennis';
+import { computeStats, FORMATS, pointLogRows, type PlayerIdx, type PointRecord } from '../../src/tennis';
 import {
   dateLabel,
   matchState,
+  matchTitle,
   setMatchFinal,
+  updateMatch,
   subscribeClips,
   subscribeMatch,
   subscribePoints,
@@ -19,8 +21,9 @@ import { Summary } from '../../src/match/Summary';
 import { Trends } from '../../src/match/Trends';
 import { Export } from '../../src/match/Export';
 import { SheetGrid } from '../../src/SheetGrid';
+import { Field, FieldLabel } from '../../src/match/form';
 import type { Match, MatchClip, TeamSettings } from '../../src/types';
-import { Body, Button, Empty, GhostButton, Loading, Screen, Segmented } from '../../src/ui';
+import { Body, Button, Card, CardTitle, Empty, GhostButton, Loading, Screen, Segmented } from '../../src/ui';
 import { color, semantic, type } from '../../src/theme';
 
 type Pane = 'sheet' | 'summary' | 'trends' | 'export';
@@ -28,7 +31,7 @@ type Pane = 'sheet' | 'summary' | 'trends' | 'export';
 export default function MatchScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
-  const { role } = useSession();
+  const { role, user } = useSession();
   const { access, retry } = useMatchAccess();
 
   const [match, setMatch] = useState<Match | null | undefined>(undefined);
@@ -150,11 +153,13 @@ export default function MatchScreen() {
           label="Match view"
           value={view}
           onChange={setPicked}
+          // Words only. Four icons plus four words did not fit a phone, and the one that
+          // lost was "Summ…", the word a coach is looking for.
           options={[
-            { value: 'sheet', label: 'Sheet', icon: 'grid-outline' },
-            { value: 'summary', label: 'Summary', icon: 'stats-chart-outline' },
-            { value: 'trends', label: 'Trends', icon: 'pulse-outline' },
-            { value: 'export', label: 'Export', icon: 'share-outline' },
+            { value: 'sheet', label: 'Sheet' },
+            { value: 'summary', label: 'Summary' },
+            { value: 'trends', label: 'Trends' },
+            { value: 'export', label: 'Export' },
           ]}
         />
       </View>
@@ -164,6 +169,20 @@ export default function MatchScreen() {
   // The point log scrolls inside itself, both ways, under a header that stays put. Every
   // other view is an ordinary page, so the header scrolls away and gives it the room.
   if (view === 'sheet') {
+    // Nothing charted yet: an ordinary page, so the setup card's field can scroll above
+    // the keyboard. Once points exist the server and the ends are history, not settings.
+    if (points?.length === 0 && !match.pointCount) {
+      return (
+        <Screen>
+          {top}
+          {(role === 'coach' || match.createdBy === user?.uid) && <BeforePlay key={match.id} match={match} />}
+          <Empty icon="tennisball-outline">
+            No points yet. Tap Track live, set the phone on the back fence behind the baseline, and every point
+            lands here as it is charted.
+          </Empty>
+        </Screen>
+      );
+    }
     return (
       <View style={s.page}>
         <View style={s.pad}>{top}</View>
@@ -208,7 +227,86 @@ export default function MatchScreen() {
   );
 }
 
+/** A first name for a two-way toggle, as on New match. */
+const short = (name: string, fallback: string) => name.trim().split(/\s+/)[0] || fallback;
+
+/**
+ * Lineups are exchanged at the court, so a scheduled line starts against "Westminster #2".
+ * This is where that becomes a name, along with who serves and which end the camera
+ * watches. Local until Save; the match document only moves when asked to.
+ */
+function BeforePlay({ match }: { match: Match }) {
+  const [opponent, setOpponent] = useState(match.names[1]);
+  const [firstServer, setFirstServer] = useState<PlayerIdx>(match.firstServer);
+  const [nearAtStart, setNearAtStart] = useState<PlayerIdx>(match.nearAtStart);
+  const [note, setNote] = useState<string | null>(null);
+  const names = [short(match.names[0], 'Geneva'), short(opponent, 'Opponent')];
+  const options = [
+    { value: '0' as const, label: names[0] },
+    { value: '1' as const, label: names[1] },
+  ];
+
+  function save() {
+    const them = opponent.trim();
+    // Applied on this phone at once; a refusal still comes back through the catch.
+    setNote('Saved.');
+    updateMatch(match.id, {
+      names: [match.names[0], them],
+      // A match with no school is titled by the opponent, so the title follows the name.
+      title: matchTitle(match.opponentSchool, them),
+      firstServer,
+      nearAtStart,
+    }).catch(() => setNote('Not saved. Check signal and try again.'));
+  }
+
+  return (
+    <Card>
+      <CardTitle>Before play</CardTitle>
+      <Field
+        label="Opponent"
+        value={opponent}
+        onChangeText={(t) => {
+          setOpponent(t);
+          setNote(null);
+        }}
+        placeholder="Kate Doe"
+        autoCapitalize="words"
+      />
+      <FieldLabel>Serves first</FieldLabel>
+      <Segmented
+        label="Serves first"
+        value={String(firstServer) as '0' | '1'}
+        onChange={(v) => {
+          setFirstServer(v === '1' ? 1 : 0);
+          setNote(null);
+        }}
+        options={options}
+      />
+      <View style={{ height: 14 }} />
+      <FieldLabel>Starts on the camera end</FieldLabel>
+      <Segmented
+        label="Starts on the camera end"
+        value={String(nearAtStart) as '0' | '1'}
+        onChange={(v) => {
+          setNearAtStart(v === '1' ? 1 : 0);
+          setNote(null);
+        }}
+        options={options}
+      />
+      <View style={s.saveRow}>
+        <GhostButton label="Save" icon="checkmark" disabled={!opponent.trim()} onPress={save} />
+        {note ? (
+          <Text style={note === 'Saved.' ? type.meta : [s.note, { marginTop: 0 }]} accessibilityLiveRegion="polite">
+            {note}
+          </Text>
+        ) : null}
+      </View>
+    </Card>
+  );
+}
+
 const s = StyleSheet.create({
+  saveRow: { flexDirection: 'row', alignItems: 'center', gap: 12, marginTop: 14 },
   page: { flex: 1, backgroundColor: semantic.surfacePage },
   pad: { paddingHorizontal: 16, paddingTop: 16 },
   headTop: { flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 10 },

@@ -1,9 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Linking, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useSession, useNames } from '../../src/session';
-import { hasConsent, isAdult, savePrefs, setConsent, setMuted, subscribeThreads } from '../../src/data';
+import { savePrefs } from '../../src/data';
 import { PRIVACY_URL } from '../../src/firebase';
 import { Celebrate } from '../../src/Celebrate';
 import { syncReminders } from '../../src/notify';
@@ -15,25 +15,24 @@ import {
   readState,
   type Celebration,
 } from '../../src/rewards';
-import type { Thread, UserPrefs } from '../../src/types';
-import { Avatar, Body, Button, Card, Eyebrow, Screen, Setting, Tag } from '../../src/ui';
-import { CHAT_COLORS, bubbleColor, color, radius, semantic, type, type IconName } from '../../src/theme';
+import type { UserPrefs } from '../../src/types';
+import { Avatar, Body, Card, Eyebrow, GhostButton, Screen, Setting, Tag } from '../../src/ui';
+import { CHAT_COLORS, bubbleColor, color, radius, semantic, squircle, type, type IconName } from '../../src/theme';
 
 /**
  * Settings, as a grouped list rather than a stack of cards.
  *
- * The screen had grown one card per feature, eight of them, all the same weight: a
- * parent opening it to check consent scrolled past a streak scoreboard, six celebration
- * rows and a colour picker to reach the one switch that matters. The order here is by
+ * The screen had grown one card per feature, eight of them, all the same weight, and
+ * the setting someone came for sat below a streak scoreboard, six celebration rows and a
+ * colour picker. The order here is by
  * what each role opens the screen FOR, the two personalisation pickers are collapsed to
  * a row each because they are chosen once, and every notification control now lives in
  * the same group instead of two.
  */
 export default function You() {
-  const { user, role, athlete, athletesById, consent, adult, prefs } = useSession();
+  const { user, role, athlete, athletesById, consent, prefs } = useSession();
   const names = useNames();
   const router = useRouter();
-  const [threads, setThreads] = useState<Thread[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [open, setOpen] = useState<'celebration' | 'colour' | null>(null);
   const [preview, setPreview] = useState({ id: 'spark', nonce: 0 });
@@ -41,32 +40,12 @@ export default function You() {
   const rewards = readState(prefs);
   const chosen = CELEBRATIONS.find((c) => c.id === activeCelebration(rewards));
   const next = nextUp(rewards);
-  const player = names.player.split(' ')[0];
-  const parent = names.parent.split(' ')[0];
 
-  useEffect(() => {
-    if (!user) return;
-    return subscribeThreads(user.uid, setThreads);
-  }, [user?.uid]);
-
-  const me = { coach: names.coach, parent: names.parent, player: names.player }[role];
+  const me = { coach: names.coach, player: names.player }[role];
   const roleLabel = {
     coach: 'Coach',
-    parent: 'Parent / Guardian',
     player: athlete?.age ? `Player · Age ${athlete.age}` : 'Player',
   }[role];
-
-  async function toggleConsent(nextOn: boolean) {
-    if (!athlete) return;
-    setError(null);
-    try {
-      await setConsent(athlete.id, nextOn);
-    } catch {
-      // The rule is the enforcement; if it says no, say so rather than flipping
-      // the switch optimistically and lying about the state.
-      setError('That change was refused. Only the guardian on this account can set consent.');
-    }
-  }
 
   /** Every picker on this screen writes to the same private document. */
   async function save(patch: Partial<UserPrefs>) {
@@ -76,16 +55,6 @@ export default function You() {
       await savePrefs(user.uid, prefs, patch);
     } catch {
       setError('Could not save that. Check your connection.');
-    }
-  }
-
-  async function toggleMute(threadId: string, muted: boolean) {
-    if (!user) return;
-    setError(null);
-    try {
-      await setMuted(user.uid, prefs, threadId, muted);
-    } catch {
-      setError('Could not save that notification setting.');
     }
   }
 
@@ -106,36 +75,7 @@ export default function You() {
           </Text>
         ) : null}
 
-        {/* Highest stakes first, and it is different for each of the three people. */}
-        {role === 'parent' && (
-          <>
-            <Eyebrow style={s.firstGroup}>Consent</Eyebrow>
-            <Card>
-              <Setting
-                first
-                title="Training consent"
-                description={`Lets ${player} message ${names.coach} directly. Turn it off and their thread goes read-only immediately.`}
-                value={consent}
-                onChange={toggleConsent}
-              />
-              <Setting
-                title="Read every message"
-                description="Always on for players under 18. Not something you or your player can switch off."
-                value
-                disabled
-                tone="blue"
-              />
-              <Row
-                icon="information-circle-outline"
-                label={`${player}'s thread`}
-                value={consent ? 'Open' : 'Locked'}
-                valueTone={consent ? 'ok' : 'warn'}
-                hint="Revoking locks it without deleting anything that was already said."
-              />
-            </Card>
-          </>
-        )}
-
+        {/* What each of the two people opens the screen for comes first. */}
         {role === 'coach' && (
           <>
             <Eyebrow style={s.firstGroup}>Roster</Eyebrow>
@@ -143,8 +83,8 @@ export default function You() {
               {Object.values(athletesById).length === 0 ? (
                 <Body>No players on the roster yet.</Body>
               ) : (
-                // Consent is per athlete, so it is read off each row rather than off the
-                // session — otherwise every athlete would inherit the first one's.
+                // Read off each row rather than off the session, or every athlete would
+                // inherit the first one's state.
                 Object.values(athletesById).map((a, i) => (
                   <View key={a.id} style={[s.row, i === 0 && s.rowFirst]}>
                     <View style={{ flex: 1 }}>
@@ -152,12 +92,10 @@ export default function You() {
                         {a.playerName}
                         {a.age ? ` · ${a.age}` : ''}
                       </Text>
-                      <Text style={s.rowHint}>
-                        {isAdult(a) ? 'Adult player' : `Guardian: ${a.guardianName}`}
-                      </Text>
+                      <Text style={s.rowHint}>{a.playerEmail}</Text>
                     </View>
-                    <Tag tone={hasConsent(a) ? 'mon' : 'ro'}>
-                      {hasConsent(a) ? 'Active' : 'Pending'}
+                    <Tag tone={a.playerUid ? 'mon' : 'ro'}>
+                      {a.playerUid ? 'Signed up' : 'Invited'}
                     </Tag>
                   </View>
                 ))
@@ -171,11 +109,10 @@ export default function You() {
           </>
         )}
 
-        {/* The coach is not a player, so none of this is theirs. A guardian keeps it:
-            an under-13 has no login and trains from the family account. */}
+        {/* The coach is not a player, so none of this is theirs. */}
         {role !== 'coach' && (
           <>
-            <Eyebrow style={role === 'player' ? s.firstGroup : undefined}>Training</Eyebrow>
+            <Eyebrow style={s.firstGroup}>Training</Eyebrow>
             <Card>
               <Streak
                 streak={rewards.streak}
@@ -219,13 +156,9 @@ export default function You() {
               value={consent ? 'Open' : 'Locked'}
               valueTone={consent ? 'ok' : 'warn'}
               hint={
-                adult
-                  ? consent
-                    ? "You're 18+, so you manage your own consent."
-                    : "You're 18+, so you manage your own consent. Messaging is not on yet: close the app and open it again to try once more."
-                  : consent
-                    ? `${parent} approved messaging and reads the thread too. That is how it works until you are 18.`
-                    : `${parent} has not approved messaging yet. The calendar and the Locker still work.`
+                consent
+                  ? 'Your coaches read your thread, and nothing in it can be edited or deleted afterwards.'
+                  : 'Messaging is not on yet: close the app and open it again to try once more.'
               }
             />
           )}
@@ -234,11 +167,10 @@ export default function You() {
               first
               icon="eye-outline"
               label="Every message is on the record"
-              hint="A parent or guardian sees everything you send a player under 18, and nothing can be edited or deleted afterwards, by them or by you."
+              hint="Nothing can be edited or deleted afterwards, by your players or by you."
             />
           )}
           <Row
-            first={role === 'parent'}
             icon="color-palette-outline"
             label="Your message colour"
             value={CHAT_COLORS[(prefs.chatColor ?? 'gold') as keyof typeof CHAT_COLORS]?.label ?? 'Geneva gold'}
@@ -289,31 +221,6 @@ export default function You() {
                   await syncReminders(rewards, on);
                 }}
               />
-              {role === 'parent' &&
-                threads.map((t) => {
-                  const muted = (prefs.mutedThreads ?? []).includes(t.id);
-                  // The only notifications this app sends are the local streak reminders
-                  // in src/notify.ts. Nothing alerts on a message, so the description
-                  // names the one thing muting does today, the tag on the thread row in
-                  // Messages, and promises nothing about the phone.
-                  return (
-                    <Setting
-                      key={t.id}
-                      title={t.kind === 'coach-parent' ? 'Coach ↔ you' : `Coach ↔ ${player}`}
-                      description={`${muted ? 'Muted, and tagged that way in Messages' : 'Not muted'}. The app sends no message alerts, so your phone stays quiet either way.`}
-                      value={!muted}
-                      onChange={(on) => toggleMute(t.id, !on)}
-                    />
-                  );
-                })}
-              {role === 'player' && !adult && (
-                <Row
-                  icon="lock-closed-outline"
-                  label="Message alerts"
-                  value="Parent"
-                  hint={`${parent} controls notifications for your messages.`}
-                />
-              )}
             </Card>
           </>
         )}
@@ -334,11 +241,10 @@ export default function You() {
           {/*
             THIS MUST NOT REACH THE COACH. The one route a player has for reporting a
             concern about their coach cannot go to that coach, cannot be a form that can
-            answer a flagged message with a silent ok and mail nobody, and cannot ask a
-            minor to certify their age before it will submit.
+            answer a flagged message with a silent ok and mail nobody.
 
-            Mail to the account holder instead. It needs no server, works for a minor,
-            names no third party, and cannot be silently filtered. The address is the
+            Mail to the account holder instead. It needs no server, names no third
+            party, and cannot be silently filtered. The address is the
             same one already published as the App Review contact.
           */}
           <Row
@@ -554,10 +460,13 @@ function CelebrationRow({
 function SignOutButton() {
   const { signOut } = useSession();
   const [busy, setBusy] = useState(false);
+  // Quiet, not the gold fill: signing out is never what this screen is for, and the one
+  // filled button on a page is read as the thing to press.
   return (
-    <Button
-      label="Sign out"
-      busy={busy}
+    <GhostButton
+      label={busy ? 'Signing out…' : 'Sign out'}
+      icon="log-out-outline"
+      disabled={busy}
       onPress={async () => {
         setBusy(true);
         try {
@@ -579,9 +488,10 @@ const s = StyleSheet.create({
     borderWidth: 1,
     borderColor: semantic.border,
     borderRadius: 18,
+    ...squircle,
     padding: 14,
   },
-  name: { fontSize: 18, fontWeight: '800', color: color.chalk },
+  name: { fontSize: 20, fontWeight: '700', letterSpacing: -0.4, color: color.chalk },
   role: { ...type.meta, marginTop: 2 },
   error: { color: color.danger, fontSize: 13.5, lineHeight: 19, marginTop: 12 },
   /** The first group sits closer to the identity card than groups do to each other. */
@@ -627,6 +537,7 @@ const s = StyleSheet.create({
     borderWidth: 1,
     borderColor: semantic.borderStrong,
     borderRadius: radius.chip,
+    ...squircle,
     marginTop: 8,
   },
   celebName: { fontSize: 14.5, fontWeight: '700', color: color.chalk },
@@ -648,6 +559,7 @@ const s = StyleSheet.create({
     marginTop: 14,
     borderRadius: 16,
     borderBottomRightRadius: 5,
+    ...squircle,
     paddingHorizontal: 13,
     paddingVertical: 10,
   },

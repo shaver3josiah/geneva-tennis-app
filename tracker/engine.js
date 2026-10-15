@@ -5,14 +5,14 @@
  * Image frame: u right, v down, pixels.
  */
 
-const CT = { L: 23.77, S: 4.115, D: 5.485, NET: 11.885, SVC: 6.4, netH: 0.914, postH: 1.07, postX: 5.029 };
+export const CT = { L: 23.77, S: 4.115, D: 5.485, NET: 11.885, SVC: 6.4, netH: 0.914, postH: 1.07, postX: 5.029 };
 CT.nearSvc = CT.NET - CT.SVC;   // 5.485
 CT.farSvc = CT.NET + CT.SVC;    // 18.285
 const MPH = 2.23694;
 const DEG = Math.PI / 180;
 
 // ---------- small vector kit
-const V = {
+export const V = {
   add: (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]],
   sub: (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]],
   mul: (a, s) => [a[0] * s, a[1] * s, a[2] * s],
@@ -22,7 +22,7 @@ const V = {
   norm: (a) => { const l = Math.hypot(a[0], a[1], a[2]) || 1; return [a[0] / l, a[1] / l, a[2] / l]; },
   lerp: (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t],
 };
-const clamp = (x, a, b) => (x < a ? a : x > b ? b : x);
+export const clamp = (x, a, b) => (x < a ? a : x > b ? b : x);
 const lerp = (a, b, t) => a + (b - a) * t;
 const smooth = (t) => { t = clamp(t, 0, 1); return t * t * (3 - 2 * t); };
 
@@ -63,16 +63,32 @@ class Camera {
   /** Pixels per metre for something at world point p (for size gates). */
   scaleAt(p) { const q = this.project(p); return q[2] > 0 ? this.f / q[2] : 0; }
   rescaled(w, h) { const k = w / this.w; return new Camera(w, h, this.f * k, this.R, this.C); }
+  /**
+   * The same camera turned on the spot so the picture moves (du, dv) px at its centre: a phone in a
+   * hand, or swaying or sagging on a fence, pans and tilts about itself, and at 10-30 m the
+   * centimetres it travels do not show. Keeps the calibration's own numbers (lineN, calPx).
+   */
+  turned(du, dv) {
+    const ax = -dv / this.f, ay = du / this.f, th = Math.hypot(ax, ay);
+    if (th < 1e-9) return this;
+    // Rodrigues, about the camera's own axis (kx, ky, 0): the rows of R turned with it
+    const kx = ax / th, ky = ay / th, s = Math.sin(th), c1 = 1 - Math.cos(th), K = [[0, 0, ky], [0, 0, -kx], [-ky, kx, 0]];
+    const D = [0, 1, 2].map((i) => [0, 1, 2].map((j) => (i === j ? 1 : 0) + s * K[i][j] + c1 * (K[i][0] * K[0][j] + K[i][1] * K[1][j] + K[i][2] * K[2][j])));
+    const R = D.map((r) => [0, 1, 2].map((m) => r[0] * this.R[0][m] + r[1] * this.R[1][m] + r[2] * this.R[2][m]));
+    return Object.assign(new Camera(this.w, this.h, this.f, R, this.C), this, { R });
+  }
+  /** Where pixel (u, v) of another camera standing at the same spot (one turned from this) falls in this one. */
+  carry(cam, u, v) { return this.project(V.add(this.C, cam.ray(u, v))); }
 }
 
 /** The geometry the coach is told to set up: back fence, ~3.2 m behind the baseline,
  *  arm's reach above head height (~2.35 m), 0.5x lens (about 108 degrees across). */
-function defaultCamera(w, h) {
+export function defaultCamera(w, h) {
   return Camera.lookAt(w, h, 108, [0.15, -3.2, 2.35], [0, 9.2, 0], -0.6);
 }
 
 // ---------- homography and calibration from the four singles corners
-function solveLinear(A, b) {
+export function solveLinear(A, b) {
   const n = b.length, M = A.map((r, i) => [...r, b[i]]);
   for (let c = 0; c < n; c++) {
     let p = c; for (let r = c + 1; r < n; r++) if (Math.abs(M[r][c]) > Math.abs(M[p][c])) p = r;
@@ -100,7 +116,7 @@ function homography(world, img) {
 }
 function applyH(H, x, y) { const w = H[2][0] * x + H[2][1] * y + H[2][2]; return [(H[0][0] * x + H[0][1] * y + H[0][2]) / w, (H[1][0] * x + H[1][1] * y + H[1][2]) / w]; }
 
-const SINGLES_CORNERS = [[-CT.S, 0], [CT.S, 0], [CT.S, CT.L], [-CT.S, CT.L]];
+export const SINGLES_CORNERS = [[-CT.S, 0], [CT.S, 0], [CT.S, CT.L], [-CT.S, CT.L]];
 
 /**
  * Full camera from the court. The homography of the ground plane carries the camera's
@@ -108,7 +124,7 @@ const SINGLES_CORNERS = [[-CT.S, 0], [CT.S, 0], [CT.S, CT.L], [-CT.S, CT.L]];
  * image centre), so four taps are enough to put a ball's pixel back into metres.
  */
 const SERVICE_SET = [[-CT.S, CT.nearSvc], [CT.S, CT.nearSvc], [CT.S, CT.L], [-CT.S, CT.L]];
-function calibrate(imgPts, w, h, hfovGuess = 108, world = SINGLES_CORNERS) {
+export function calibrate(imgPts, w, h, hfovGuess = 108, world = SINGLES_CORNERS) {
   const H = homography(world, imgPts);
   if (!H) return null;
   const cx = w / 2, cy = h / 2;
@@ -134,13 +150,171 @@ function calibrate(imgPts, w, h, hfovGuess = 108, world = SINGLES_CORNERS) {
   cam.H = H;
   // Reprojection error of the four taps, in pixels: the honesty number shown after calibrating.
   cam.calErr = imgPts.reduce((s, p, i) => { const q = cam.project([world[i][0], world[i][1], 0]); return s + Math.hypot(q[0] - p[0], q[1] - p[1]); }, 0) / 4;
+  cam.calPx = TAP_PX;
   return cam;
 }
 
+// ---------- the painted lines: four taps refined against every line the camera can see
+/**
+ * Four taps on a phone screen are good to a few pixels, and at the far end a pixel is 0.3-0.7 m
+ * of court: the far baseline was wherever the coach's finger said, give or take a metre, and a
+ * close far call was decided by the tap, not the ball. Four points also leave the focal length
+ * and the camera's position tangled together (TT3D, TT4D). So the camera is fitted again to
+ * hundreds of points along the painted lines themselves, each found as a white ridge across the
+ * line where the tapped camera says it runs, with the taps kept as a weak anchor.
+ */
+const TAP_PX = 3;        // frame px: how far an unrefined calibration may be off (the bounce sigmas carry it)
+const LINE_W = 0.05;     // m: a painted line (ITF: 2.5-5 cm, a baseline up to 10). Courts are measured to the lines' outer edges
+const LINE_SIG = 0.6;    // frame px: one line point's error
+// The lines' centres on z = 0 as [x0, y0, x1, y1]: half a line inside each nominal edge. No far
+// service line: from the fence the net's white tape lies a few pixels beyond it.
+const LINE_HW = LINE_W / 2;
+const COURT_LINES = [
+  [-CT.D, LINE_HW, CT.D, LINE_HW], [-CT.D, CT.L - LINE_HW, CT.D, CT.L - LINE_HW],
+  [-CT.D + LINE_HW, 0, -CT.D + LINE_HW, CT.L], [CT.D - LINE_HW, 0, CT.D - LINE_HW, CT.L], [-CT.S + LINE_HW, 0, -CT.S + LINE_HW, CT.L], [CT.S - LINE_HW, 0, CT.S - LINE_HW, CT.L],
+  [-CT.S, CT.nearSvc + LINE_HW, CT.S, CT.nearSvc + LINE_HW], [0, CT.nearSvc, 0, CT.farSvc],
+];
+/** The camera a small step x = [ln f, rotation (rad, camera axes), position (m)] from cam. */
+function camStep(cam, x) {
+  const t = Math.hypot(x[1], x[2], x[3]), K = [[0, -x[3], x[2]], [x[3], 0, -x[1]], [-x[2], x[1], 0]];
+  const a = t > 1e-12 ? Math.sin(t) / t : 1, b = t > 1e-12 ? (1 - Math.cos(t)) / (t * t) : 0.5;
+  const Rw = [0, 1, 2].map((i) => [0, 1, 2].map((j) => (i === j ? 1 : 0) + a * K[i][j] + b * (K[i][0] * K[0][j] + K[i][1] * K[1][j] + K[i][2] * K[2][j])));
+  const R = [0, 1, 2].map((i) => [0, 1, 2].map((j) => Rw[i][0] * cam.R[0][j] + Rw[i][1] * cam.R[1][j] + Rw[i][2] * cam.R[2][j]));
+  return new Camera(cam.w, cam.h, cam.f * Math.exp(x[0]), R, [cam.C[0] + x[4], cam.C[1] + x[5], cam.C[2] + x[6]]);
+}
+/**
+ * Refine a tapped calibration on a still of the court. img: RGBA { width, height, data } of the
+ * same view at any resolution (the camera's own is best). taps and world as given to calibrate.
+ * Returns a new camera with lineN (line points used) and calPx (their RMS error, px), or the tapped
+ * camera unchanged when the lines do not agree well enough to trust (lineN 0).
+ * retry (the coach's own taps): when the lines are rejected, start again from the far taps nudged.
+ * From a low mount (2.3 m, 6 m back, indoors) the far baseline sits behind the net tape at under
+ * 3 px a metre, and a far tap 2 px low put the near lines 16-20 px off, past the search: with taps
+ * +-8 px off, 6 of 30 refined (tracker-test/indoor). With the retry and the 40 px first pass, 30 of 30.
+ */
+export function refineCalibration(cam, img, taps, world = SINGLES_CORNERS, retry = false) {
+  const maxMoved = retry ? Infinity : 20;   // coach's taps can be 60 px off (clips 15, 17, 23, tracker-test/v2): the lines decide; a re-lock's own projected taps may not jump
+  const out = refineOnce(cam, img, taps, world, maxMoved);
+  if (out !== cam || !retry) return out;
+  // ponytail: a 3 x 3 grid of the far taps' heights, 6 px apart, only after a rejection; a wider grid if taps get worse
+  const hfov = (2 * Math.atan(cam.w / 2 / cam.f)) / DEG;
+  let best = cam;
+  for (const dl of [-6, 0, 6]) for (const dr of [-6, 0, 6]) {
+    if (!dl && !dr) continue;
+    const c = calibrate(taps.map((p, i) => (i === 2 ? [p[0], p[1] + dr] : i === 3 ? [p[0], p[1] + dl] : p)), cam.w, cam.h, hfov, world);
+    const r = c && refineOnce(c, img, taps, world, maxMoved);   // the real taps stay the anchor: only the start moves
+    if (r && r !== c && r.lineN > (best.lineN || 0)) best = r;
+  }
+  if (best !== cam) best.calErr = cam.calErr;
+  return best;
+}
+function refineOnce(cam, img, taps, world, maxMoved = 20) {
+  const s = img.width / cam.w, Wd = img.width, Hd = img.height, d = img.data;
+  // whiteness: the darkest channel (white is bright in all three; the court, coloured, is not)
+  const white = (u, v) => {
+    const x = u * s - 0.5, y = v * s - 0.5, x0 = Math.floor(x), y0 = Math.floor(y);
+    if (x0 < 0 || y0 < 0 || x0 >= Wd - 1 || y0 >= Hd - 1) return NaN;
+    const fx = x - x0, fy = y - y0, i = (y0 * Wd + x0) * 4, m = (j) => Math.min(d[j], d[j + 1], d[j + 2]);
+    return (m(i) * (1 - fx) + m(i + 4) * fx) * (1 - fy) + (m(i + Wd * 4) * (1 - fx) + m(i + Wd * 4 + 4) * fx) * fy;
+  };
+  // ground seen through the net and under its tape, from the net's foot to where the tape's ray lands
+  const C = cam.C, yTape = C[2] > CT.netH + 0.1 ? C[1] + ((CT.NET - C[1]) * C[2]) / (C[2] - CT.netH) : Infinity;
+  /** Line points across every line, searched R px either side of where camera c puts them. */
+  const observe = (c, R, lines = COURT_LINES) => {
+    const obs = [];
+    obs.tries = new Map();   // per line: the points looked for (in the picture, clear of the tape)
+    // The net's white tape, the brightest line in the picture: from a low 0.5x mount it lies ~3 px
+    // above the far baseline, which itself is ~0.1 px thick there. A point that could reach it is not read.
+    const tape = []; for (let x = -CT.postX; x <= CT.postX + 1e-9; x += 0.25) tape.push(c.project([x, CT.NET, netHeightAt(x)]));
+    const nearTape = (p, r) => tape.some((a, i) => { if (!i) return false; const b = tape[i - 1], dx = b[0] - a[0], dy = b[1] - a[1], t = clamp(((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / (dx * dx + dy * dy || 1), 0, 1); return Math.hypot(p[0] - a[0] - t * dx, p[1] - a[1] - t * dy) < r; });
+    for (const Ln of lines) {
+      const [x0, y0, x1, y1] = Ln;
+      const len = Math.hypot(x1 - x0, y1 - y0), e = [(x1 - x0) / len, (y1 - y0) / len, 0], n = Math.max(6, Math.round(len * 2));
+      for (let k = 1; k < n; k++) {
+        const P = [x0 + ((x1 - x0) * k) / n, y0 + ((y1 - y0) * k) / n, 0];
+        if (P[1] > CT.NET - 0.3 && P[1] < yTape + 1) continue;
+        const a = c.project(V.sub(P, V.mul(e, 0.25))), b = c.project(V.add(P, V.mul(e, 0.25))), p = c.project(P);
+        if (a[2] < 1 || b[2] < 1) continue;
+        const dl = Math.hypot(b[0] - a[0], b[1] - a[1]); if (dl < 1e-6) continue;
+        const nu = [-(b[1] - a[1]) / dl, (b[0] - a[0]) / dl];
+        // the flanks sit just past the line's edges; a profile point every half pixel
+        const hpx = Math.max(1.5, 0.5 * LINE_W * c.scaleAt(P) + 1.2), hh = Math.round(2 * hpx), N = Math.round(2 * R), prof = [];
+        if (nearTape(p, R + 2 * hpx + 2)) continue;
+        let bad = false;
+        for (let j = -N - hh; j <= N + hh; j++) { const w = white(p[0] + (nu[0] * j) / 2, p[1] + (nu[1] * j) / 2); if (Number.isNaN(w)) { bad = true; break; } prof.push(w); }
+        if (bad) continue;
+        obs.tries.set(Ln, (obs.tries.get(Ln) || 0) + 1);
+        const r = (j) => prof[j + N + hh] - 0.5 * (prof[j + N] + prof[j + N + 2 * hh]);   // j in -N..N
+        let jb = 0, rb = -Infinity;
+        for (let j = -N; j <= N; j++) if (r(j) > rb) { rb = r(j); jb = j; }
+        let r2 = -Infinity;
+        for (let j = -N; j <= N; j++) if (Math.abs(j - jb) > 2 * hh + 2 && r(j) > r2) r2 = r(j);
+        // a clear ridge, and only one: two in reach (a doubles alley's pair at the far end) is no answer
+        if (rb < 15 || r2 > 0.6 * rb || Math.abs(jb) === N) continue;
+        const ra = r(jb - 1), rc = r(jb + 1), den = ra - 2 * rb + rc, off = (jb + (den < 0 ? (0.5 * (ra - rc)) / den : 0)) / 2;
+        obs.push({ P, e, o: [p[0] + nu[0] * off, p[1] + nu[1] * off], L: Ln });
+      }
+    }
+    return obs;
+  };
+  /** Residuals in sigmas: each line point's distance off its line, then the taps (a weak anchor). */
+  const resid = (c, obs) => {
+    const out = [];
+    for (const { P, e, o } of obs) {
+      const a = c.project(V.sub(P, V.mul(e, 0.25))), b = c.project(V.add(P, V.mul(e, 0.25))), dl = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1e-9;
+      out.push(((b[0] - a[0]) * (o[1] - a[1]) - (b[1] - a[1]) * (o[0] - a[0])) / dl / LINE_SIG);
+    }
+    taps.forEach((t, i) => { const q = c.project([world[i][0], world[i][1], 0]); out.push((q[0] - t[0]) / (2 * TAP_PX), (q[1] - t[1]) / (2 * TAP_PX)); });
+    return out;
+  };
+  const STEP = [1e-4, 1e-5, 1e-5, 1e-5, 1e-3, 1e-3, 1e-3];
+  let cur = cam, obs = [];
+  for (const R of [40, 10, 4]) {   // 40 first: a tapped camera 10-40 px off (finger taps) still finds the lines
+    obs = observe(cur, R);
+    if (obs.length < 30) return cam;
+    let lam = 1e-3;
+    for (let it = 0; it < 12; it++) {
+      const r0 = resid(cur, obs), wts = r0.map((v, i) => (i < obs.length ? 1 / Math.sqrt(1 + (v / 3) ** 2) : 1));   // Cauchy: a player's shoe on the line counts for little
+      const cols = STEP.map((h, j) => { const x = new Array(7).fill(0); x[j] = h; const rp = resid(camStep(cur, x), obs); x[j] = -h; const rm = resid(camStep(cur, x), obs); return rp.map((v, i) => (v - rm[i]) / (2 * h)); });
+      const A = Array.from({ length: 7 }, () => new Array(7).fill(0)), g = new Array(7).fill(0);
+      for (let i = 0; i < r0.length; i++) { const w2 = wts[i] * wts[i]; for (let a = 0; a < 7; a++) { g[a] += cols[a][i] * r0[i] * w2; for (let b = 0; b < 7; b++) A[a][b] += cols[a][i] * cols[b][i] * w2; } }
+      const cost = (rr) => rr.reduce((sum, v, i) => sum + (i < obs.length ? Math.log1p((v / 3) ** 2) * 9 : v * v), 0), c0 = cost(r0);
+      let stepped = false;
+      for (let tries = 0; tries < 6 && !stepped; tries++) {
+        const dx = solveLinear(A.map((row, a) => row.map((v, b) => (a === b ? v * (1 + lam) + 1e-9 : v))), g.map((v) => -v));
+        if (!dx) { lam *= 10; continue; }
+        const next = camStep(cur, dx);
+        if (cost(resid(next, obs)) < c0) { cur = next; stepped = true; lam = Math.max(1e-7, lam / 4); } else lam *= 8;
+      }
+      if (!stepped) break;
+    }
+  }
+  // trust it only where the lines agree with each other and with the taps
+  const r = resid(cur, obs), inl = r.slice(0, obs.length).filter((v) => Math.abs(v) < 3);
+  const rms = Math.sqrt(inl.reduce((sum, v) => sum + v * v, 0) / Math.max(1, inl.length)) * LINE_SIG;
+  const moved = Math.max(...taps.map((t, i) => { const q = cur.project([world[i][0], world[i][1], 0]); return Math.hypot(q[0] - t[0], q[1] - t[1]); }));
+  if (inl.length < 30 || inl.length < 0.5 * obs.length || rms > 1.5 || moved > maxMoved) return cam;
+  // ...and only where every line it looked for is there: a fit can settle on the long lines (a
+  // baseline, the doubles sidelines) with the singles lines, the centre line or the near baseline
+  // where there is none, and still agree with itself to half a pixel. On the compilation's 80 clips
+  // (tracker-test/v2, calsane.mjs) good fits found 59-100% of each line's points, the 6 wrong ones
+  // (doubles lines on the singles ones, a court skewed onto one sideline) 0-20% of one line or more.
+  // And a camera stands behind the near baseline, off the ground.
+  const missing = COURT_LINES.some((Ln) => { const n = obs.tries.get(Ln) || 0; return n >= 8 && obs.filter((o, i) => o.L === Ln && Math.abs(r[i]) < 3).length < 0.4 * n; });
+  if (missing || cur.C[1] > 0 || cur.C[2] < 0.3) return cam;
+  cur.calErr = cam.calErr; cur.calPx = Math.max(0.3, rms); cur.lineN = inl.length; cur.tapMoved = moved;
+  cur.lineFar = obs.filter((o, i) => Math.abs(r[i]) < 3 && o.P[1] > CT.NET).length;
+  cur.perLine = COURT_LINES.map((Ln) => { const k = obs.map((o, i) => [o, i]).filter(([o]) => o.L === Ln); return [k.filter(([, i]) => Math.abs(r[i]) < 3).length, k.length, obs.tries.get(Ln) || 0]; });
+  // the far service line, left out of the fit: where it was found against where the fit puts it
+  const sv = observe(cur, 10, [[-CT.S, CT.farSvc - LINE_HW, CT.S, CT.farSvc - LINE_HW]]), sr = resid(cur, sv).slice(0, sv.length).map((v) => Math.abs(v) * LINE_SIG).sort((a, b) => a - b);
+  cur.svcFar = { n: sv.length, med: sr.length ? sr[sr.length >> 1] : null };
+  return cur;
+}
+
 // ---------- ball aerodynamics (Cross & Lindsey; Goodwill, Chin & Haake for Cd/Cl ranges)
-const BALL_R = 0.0335, KAERO = (0.5 * 1.21 * Math.PI * BALL_R * BALL_R) / 0.0577; // 1/m
+export const BALL_R = 0.0335, KAERO = (0.5 * 1.21 * Math.PI * BALL_R * BALL_R) / 0.0577; // 1/m
 const GRAV = 9.81;
-function aeroAccel(v, rpm) {
+export function aeroAccel(v, rpm) {
   const sp = Math.hypot(v[0], v[1], v[2]) || 1e-6;
   const w = (Math.abs(rpm) * 2 * Math.PI) / 60, S = (BALL_R * w) / sp;
   const cd = 0.55 + 0.12 * Math.min(S, 0.5);                    // spin adds a little drag
@@ -151,7 +325,7 @@ function aeroAccel(v, rpm) {
   const kd = KAERO * cd * sp, kl = KAERO * cl * sp * sp;
   return [-kd * v[0] + kl * n[0], -kd * v[1] + kl * n[1], -GRAV - kd * v[2] + kl * n[2]];
 }
-function netHeightAt(x) { const ax = Math.min(Math.abs(x), CT.postX); return CT.netH + (CT.postH - CT.netH) * (ax / CT.postX) ** 2; }
+export function netHeightAt(x) { const ax = Math.min(Math.abs(x), CT.postX); return CT.netH + (CT.postH - CT.netH) * (ax / CT.postX) ** 2; }
 
 /** Integrate a flight until it lands. Records samples every `rec` seconds. */
 function fly(p0, v0, rpm, { dt = 0.004, tmax = 4, rec = 1 / 120 } = {}) {
@@ -190,6 +364,17 @@ function bounce(v, rpm) {
 }
 
 /** Elevation that lands a ball of this speed and spin on the target (bisection). */
+/** A ball meant for the net, flattened until it really meets the tape. A fixed dip let about a
+ *  third of them clear it and land in, so the demo showed "errors" that were winners. */
+function intoNet(p0, v0, rpm) {
+  let v = v0;
+  let r = fly(p0, v, rpm);
+  for (let k = 0; k < 8 && !r.hitNet; k++) {
+    v = [v[0], v[1], v[2] - 1.5];
+    r = fly(p0, v, rpm);
+  }
+  return r;
+}
 function launchTo(p0, target, speed, rpm, high = false) {
   const dx = target[0] - p0[0], dy = target[1] - p0[1], dist = Math.hypot(dx, dy), hx = dx / dist, hy = dy / dist;
   const reach = (el) => { const r = fly(p0, [hx * speed * Math.cos(el), hy * speed * Math.cos(el), speed * Math.sin(el)], rpm, { rec: 9 }); return r.land ? Math.hypot(r.land.x - p0[0], r.land.y - p0[1]) : (r.hitNet ? 0 : 99); };
@@ -319,7 +504,7 @@ function ik(a, c, l1, l2, hint) {
  * A body pose for player state P → 33 world points. Right-handed players; a two-handed
  * backhand. `P.act` is { kind: 'ready'|'fh'|'bh'|'serve'|'run', ph: 0..1 }.
  */
-function bodyPoints(P) {
+export function bodyPoints(P) {
   const H = P.height || 1.85, k = H / 1.85;
   const f = [Math.sin(P.face), Math.cos(P.face), 0], r = [Math.cos(P.face), -Math.sin(P.face), 0], up = [0, 0, 1];
   const at = (o, fw, rt, z) => [o[0] + f[0] * fw + r[0] * rt, o[1] + f[1] * fw + r[1] * rt, o[2] + z];
@@ -397,7 +582,7 @@ function makeProfiles() {
   ];
 }
 
-class DemoMatch {
+export class DemoMatch {
   constructor({ seed = 7, firstServer = 0, nearAtStart = 0, format, names }) {
     this.rand = rng(seed);
     this.prof = makeProfiles();
@@ -535,7 +720,9 @@ Object.assign(DemoMatch.prototype, {
     const ax = sv.place === 'T' ? 0.35 + R() * 0.6 : sv.place === 'Body' ? 1.6 + R() * 0.7 : 3.0 + R() * 0.8;
     let y = srvNear ? CT.farSvc - 0.6 - R() * 1.6 : CT.nearSvc + 0.6 + R() * 1.6;
     let x = sgnBox * ax;
-    if (sv.fault === 'long') y += srvNear ? 0.5 + R() * 0.8 : -(0.5 + R() * 0.8);
+    // A long fault lands PAST the service line. Offsetting the in-box target by 0.5-1.3 m left
+    // about half of them still inside the box, so the demo showed faults landing in.
+    if (sv.fault === 'long') y = srvNear ? CT.farSvc + 0.15 + R() * 0.9 : CT.nearSvc - 0.15 - R() * 0.9;
     if (sv.fault === 'wide') x = sgnBox * (CT.S + 0.25 + R() * 0.6);
     if (sv.fault === 'net') y = CT.NET + (srvNear ? 0.6 : -0.6);
     return [x, y];
@@ -544,8 +731,7 @@ Object.assign(DemoMatch.prototype, {
     const pl = this.plan, srv = pl.srv, c = this.serverContact(srv);
     const tgt = this.serveTarget(sv), speed = sv.speed / MPH;
     let v0 = launchTo(c, tgt, speed, sv.rpm);
-    if (sv.fault === 'net') v0 = [v0[0], v0[1], v0[2] - 1.2];
-    const r = fly(c, v0, sv.rpm);
+    const r = sv.fault === 'net' ? intoNet(c, v0, sv.rpm) : fly(c, v0, sv.rpm);
     this.lastHitT = this.t;
     out.push({ type: 'hit', t: this.t, who: srv, kind: 'serve', serveNo: sv.no, pos: c, speedTrue: sv.speed, rpmTrue: sv.rpm });
     this.truthShots.push({ i: this.truthShots.length, who: srv, kind: 'serve', wing: null, speed: sv.speed, spin: sv.rpm, t: this.t - this.pointT0 });
@@ -619,8 +805,7 @@ Object.assign(DemoMatch.prototype, {
     const speed = (prof.speed + (R() - 0.4) * 14 + (shot.end === 'winner' ? 10 : 0)) / MPH;
     const rpm = shot.wing === 'BH' && R() < 0.2 ? -(800 + R() * 900) : prof.spin * (0.7 + R() * 0.6);
     let v0 = launchTo(pos, [tx, ty], speed, rpm);
-    if (shot.miss === 'net') v0 = [v0[0], v0[1], v0[2] - 2.2];
-    const r = fly(pos, v0, rpm);
+    const r = shot.miss === 'net' ? intoNet(pos, v0, rpm) : fly(pos, v0, rpm);
     const vinMph = vin ? Math.hypot(vin[0], vin[1], vin[2]) * MPH : 0;
     const speedMph = speed * MPH;
     out.push({ type: 'hit', t: this.t, who, kind: 'ground', wing: shot.wing, pos, speedTrue: speedMph, rpmTrue: rpm });

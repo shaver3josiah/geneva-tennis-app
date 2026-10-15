@@ -53,6 +53,8 @@ no third-party analytics, a parental gate on everything — and this app is buil
 **The live copy is `LISTING` in `scripts/appstore-metadata.mjs`.** What follows is the
 same words, kept here for reading.
 
+**scripts/appstore-metadata.mjs is current** for an 18+ team with no parent workflow (description, review notes, age-rating reasoning). The copy quoted further down this page predates that and is kept for history; the script is the source. Two decisions are the owner's before the next submission: the age band (`ageRatingOverrideV2`, still 13+; 18+ would match the audience exactly), and blocking. With the guardian consent switch and per-thread mutes gone, the app has reporting but no block control. The review notes say so plainly, and Apple may ask for one (guideline 1.2).
+
 > Geneva Tennis is the private line between Coach the head coach, his players, and
 > their parents.
 >
@@ -104,15 +106,15 @@ App Review looks for them there and not only on the listing.
 Required: 6.9-inch iPhone, 1320 × 2868. One set covers every iPhone size. `app.json` sets
 `supportsTablet: false`, so **no iPad screenshots are needed**.
 
-`npm run screenshots` captures and uploads them. It renders the real app against the
-seeded demo family in a local Firebase emulator, so nothing is staged and no real
-family's conversation is photographed. Five, in this order, are the story:
+`npm run screenshots` captures and uploads them. It renders the real app, signed in as a
+seeded demo player, against a local Firebase emulator, so nothing is staged and no real
+player's conversation is photographed. Five, in this order, are the story:
 
-1. **Messages** — the "You see everything" banner over the conversation list
-2. **The conversation** — the monitored coach-to-athlete thread, read-only for the parent
+1. **Messages** — the player's conversation list
+2. **The conversation** — the player's thread with the coach
 3. **Calendar** — the month, the session types, the next session
 4. **The Locker** — the workflows and the two built-in training tools
-5. **You** — training consent granted, and the reader switch that cannot be turned off
+5. **You** — the streak, reminders and account settings
 
 It writes a Play set too, at 1080 x 2160. Play refuses a phone screenshot whose long
 edge is more than twice its short edge, and 2868/1320 is 2.17, so the two stores need
@@ -125,10 +127,10 @@ real iPhone reserves 34pt there and an Android phone reserves its gesture bar, s
 capture pads it back. Nothing else about the pixels is touched.
 
 The header of `scripts/store-screenshots.mjs` has the emulator setup, in order. The
-step everyone skips is `EXPO_PUBLIC_FIREBASE_PROJECT_ID=geneva-tennis-dev` in
-`.env.local`: the emulator serves whatever project id it is asked for, so without it
-the app talks to an empty database inside the same emulator and the only symptom is
-the app saying the coach has not added you to an athlete yet.
+line that matters is `EXPO_PUBLIC_FIREBASE_PROJECT_ID=geneva-tennis-dev` in
+`.env.local`, which `npm run seed` now writes: the emulator serves whatever project id it
+is asked for, so without it the app talks to an empty database inside the same emulator
+and the only symptom is the app saying the coach has not added you to an athlete yet.
 
 ## 4. Age rating
 
@@ -146,10 +148,8 @@ this app offered to under-13s. `AGE_RATING.ageRatingOverrideV2` is therefore set
 implies. App Store Connect then reports `appStoreAgeRating: TWELVE_PLUS`, which is the
 legacy name for the same band; the store shows 13+.
 
-Expect **13+**. That is also the rating this product wants: COPPA attaches below 13, and
-the cheap compliant path is no logins for athletes under 13 — those families share the
-parent's account, which the signup screen and the roster screen both say. Leaving the
-athlete's email blank when inviting is what enforces it.
+Expect **13+**. Every athlete is a college player, 18 or older: there is no parent
+account, and the Roster cannot invite a player without their own email address.
 
 ## 5. App Privacy
 
@@ -160,11 +160,11 @@ in this app — Firebase Auth and Firestore are the whole backend.
 | Data type | Collected | Why |
 |---|---|---|
 | Email address | Yes | It is the login, and the invitation is addressed to it |
-| Name | Yes | The coach records the athlete's and the guardian's names |
+| Name | Yes | The coach records the athlete's name |
 | Other user content | Yes | The messages, and the workflow answers an athlete fills in |
 | User ID | Yes | The Firebase Auth uid every record is keyed on |
 | Fitness | Yes | The workout timer files minutes trained and blocks finished under the athlete (`logWorkoutDone` in `src/data.ts`), and the account's own record keeps a training streak and a workout count |
-| Other data | Yes | The athlete's age, an optional whole number the coach types on the Roster when he invites a family (`age` in `src/types.ts`) |
+| Other data | Yes | The athlete's age (`age` in `src/types.ts`), only on records invited before the Roster stopped asking for it. New invites carry none |
 | Product Interaction (under Usage Data) | Yes | The streak: `/users/{uid}` stores the day the app was last opened, the run length, the best run, and which sessions were finished (`lastDay`, `streak`, `bestStreak`, `doneEvents` in `UserPrefs`). Purpose: **App Functionality only** |
 
 Answer **No** to tracking, advertising data, location, contacts, photos, health, financial
@@ -209,7 +209,7 @@ restricted*, add one instruction set, and paste:
 
 | Field | Value |
 | --- | --- |
-| Name of the flow | `Guardian sign-in` |
+| Name of the flow | `Player sign-in` |
 | Username | `REVIEW_EMAIL` from `docs/owner-open-items.md` |
 | Password | `REVIEW_PASSWORD` from `docs/owner-open-items.md` |
 
@@ -217,15 +217,15 @@ restricted*, add one instruction set, and paste:
 > secondary device, or access to any email inbox. Sign in and you are straight into the
 > app. The credentials are reusable, do not expire, and work from any location.
 >
-> The app is a private messaging and scheduling tool for one basketball trainer and the
-> families he coaches. It is invitation-only: the coach creates an athlete record naming
-> a parent's email address, and an account sees nothing until a verified address matches
-> one. This account is already attached to an athlete record with an active conversation,
-> so there is nothing to set up.
+> The app is a private messaging and scheduling tool for a college tennis coach and the
+> players he coaches, all of them 18 or older. It is invitation-only: the coach creates an
+> athlete record naming the player's email address, and an account sees nothing until a
+> verified address matches one. This account is a player already attached to an athlete
+> record with an active conversation, so there is nothing to set up.
 >
 > After signing in: the first tab is the conversation with the coach. The Calendar tab
 > has scheduled workouts, the Locker tab has training worksheets, and the You tab has the
-> guardian's consent control and Account, which contains account deletion.
+> player's settings and Account, which contains account deletion.
 
 ### 6.2 Apple: the notes
 
@@ -263,13 +263,13 @@ deletion, user-generated content, and the reporting and blocking controls.
    visibly created, not just displayed.
 5. **Reporting.** You tab, "Report a concern". Tap it and let the email open, addressed to
    the account holder rather than the coach.
-6. **Blocking.** On the same tab, show the consent switch and turn it off, then on. That is
-   the control that stops an athlete posting. Show a conversation's mute switch too.
+6. **Blocking.** There is no consent switch or mute any more: every athlete is 18+, and the
+   only person a player can message is their own coach. Say so; see the risk below.
 7. **Calendar and Locker,** briefly. Tap a scheduled workout to show the timer. Open the
-   Locker so the worksheets are visible. Do not open the camera or microphone tools unless
-   you want to demonstrate the permission prompts, which is fine but not required.
+   Locker so the worksheets are visible. Do not open the camera tool unless you want to
+   demonstrate the permission prompt, which is fine but not required.
 8. **Account deletion.** You tab, Account, Delete account. Go all the way through to the
-   end, including the screen explaining that messages are retained as the guardian's record.
+   end, including the screen explaining that messages are retained as a permanent record.
 
 **Step 8 destroys the reviewer's login, and step 8 is the one Apple insists on.**
 Deleting the demo account removes the Auth user that the Notes field hands Apple, and the
@@ -281,7 +281,7 @@ Put it back before replying:
 npm run review:account -- --key <path to the admin SDK json>
 ```
 
-It recreates the account with the same address, rewrites the athlete, both threads and
+It recreates the account with the same address, rewrites the athlete, the thread and
 every seeded message against the new uid, and then signs in as the reviewer to prove it.
 Do not send the reply until that run reports the account ready. `npm run review:check`
 re-checks it at any time.
@@ -291,10 +291,9 @@ address at step 2, provision it by pointing `REVIEW_EMAIL` at it for one run, an
 that one instead. The demo account is then never touched.
 
 **One risk worth knowing before you send.** Apple asked to see "the required content
-reporting and blocking mechanisms". This app has a report link and two controls that stop
-a conversation, but it has no per-user block button, because there is no user to block:
-the only person a family can message is their own coach. That argument is in the notes and
-it is true. If Apple pushes back under Guideline 1.2 anyway, the smallest answer is a
+reporting and blocking mechanisms". This app has a report link, but no per-user block
+button and, since the parent workflow went, no consent switch either: the only person a
+player can message is their own coach. That argument is in the notes and it is true. If Apple pushes back under Guideline 1.2 anyway, the smallest answer is a
 "Report this message" action inside a thread that opens the same report email with the
 thread id prefilled. That is a new build, so it is deliberately not being done pre-emptively.
 
@@ -312,13 +311,13 @@ Apple emails within about an hour of a successful upload. Two messages are commo
 neither blocks TestFlight:
 
 - **"Missing Purpose String"** names an API used without a usage description. The app uses
-  the camera (the Match Tracker) and the microphone (the Match Tracker), and `app.json` carries
-  a usage string for each. It touches no location, contacts or photo library. If the notice
-  names anything else, it names the key to add under `ios.infoPlist`.
+  the camera (the Match Tracker), and `app.json` carries a usage string for it. It touches
+  no microphone, location, contacts or photo library. If the notice names anything else,
+  it names the key to add under `ios.infoPlist`.
 - **A privacy manifest notice.** Expo's prebuild writes `PrivacyInfo.xcprivacy` and every
   native dependency here ships its own. If Apple names a missing declaration, add it under
   `ios.privacyManifests` in `app.json` and re-tag. It is metadata, not code.
 
 A build stays installable from TestFlight for 90 days. The monthly keep-alive in
-`.github/workflows/ios-testflight.yml` re-uploads the same code so a parent's app does not
+`.github/workflows/ios-testflight.yml` re-uploads the same code so a player's app does not
 quietly stop opening — see `SHIPPING.md` §5b.

@@ -10,7 +10,6 @@ import Animated, {
   type SharedValue,
 } from 'react-native-reanimated';
 import { color } from './theme';
-import { playSfx } from './sfx';
 
 /**
  * The thing that goes off when a player marks work done.
@@ -84,9 +83,6 @@ export function Celebrate({
   useEffect(() => {
     if (!nonce) return;
     setPlaying(true);
-    // Sound is not motion, so it plays even under Reduce Motion: someone who has turned
-    // animation down has not asked to stop being told the work landed.
-    playSfx(id);
     t.value = 0;
     t.value = withTiming(1, { duration: spec.ms, easing: Easing.out(Easing.quad) });
     const done = setTimeout(() => {

@@ -25,7 +25,7 @@ import {
 } from '../../src/rewards';
 import type { SessionEvent, WorkoutBlock } from '../../src/types';
 import { Button, GhostButton, Loading, TypeChip } from '../../src/ui';
-import { color, radius, semantic, type, typesOf } from '../../src/theme';
+import { color, radius, semantic, type, typesOf, squircle } from '../../src/theme';
 
 /** Only the timer pays out. A workout marked done without it is bookkeeping, not work. */
 const MIN_TIMED_SECONDS = 60;
@@ -504,6 +504,7 @@ const s = StyleSheet.create({
     borderWidth: 1,
     borderColor: semantic.border,
     borderRadius: radius.cardLg,
+    ...squircle,
     padding: 18,
     alignItems: 'center',
   },
@@ -536,6 +537,7 @@ const s = StyleSheet.create({
     // of the app gives its controls. `npm run contrast` is the reason that matters.
     borderColor: semantic.borderStrong,
     borderRadius: radius.card,
+    ...squircle,
     padding: 13,
     marginBottom: 8,
     minHeight: 60,

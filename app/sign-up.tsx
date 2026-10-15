@@ -12,16 +12,16 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { createUserWithEmailAndPassword, sendEmailVerification, signOut } from 'firebase/auth';
 import { auth } from '../src/firebase';
 import { Button, KeyboardForm } from '../src/ui';
-import { color, radius, semantic, type } from '../src/theme';
+import { color, radius, semantic, type, squircle } from '../src/theme';
 
 /**
- * Creating the account is only half of joining. The security rules identify a parent or
- * a player by matching their uid against an athlete record that ONLY a coach
- * can create — so an account nobody invited signs in to an empty app.
+ * Creating the account is only half of joining. The security rules identify a player by
+ * matching their uid against an athlete record that ONLY a coach can create — so an
+ * account nobody invited signs in to an empty app.
  *
  * Signing up therefore claims the slot the coach already set aside for that email
  * address, and the claim requires a VERIFIED address. Without that, anyone who knew a
- * client's email could take their place and read a minor's conversation. That is why
+ * player's email could take their place and read their conversation. That is why
  * this screen ends at "check your email" rather than dropping straight into the app.
  */
 export default function SignUp() {
@@ -140,11 +140,6 @@ export default function SignUp() {
         <View style={{ height: 18 }} />
         <Button label="Create account" onPress={submit} busy={busy} disabled={!email || !password} />
 
-        <Text style={s.small}>
-          Players under 13 use their parent’s account only. Do not create a separate login for
-          them.
-        </Text>
-
         <Link href="/sign-in" asChild>
           <Pressable accessibilityRole="link" style={s.linkRow}>
             <Text style={s.link}>Already have an account? Sign in</Text>
@@ -160,9 +155,9 @@ const s = StyleSheet.create({
   h1: { fontSize: 30, fontWeight: '900', color: color.bone, letterSpacing: -0.5, marginBottom: 10 },
   lede: { ...type.body, marginBottom: 20 },
   label: {
-    fontSize: 11,
-    fontWeight: '800',
-    letterSpacing: 1.4,
+    fontSize: 12,
+    fontWeight: '600',
+    letterSpacing: 0.6,
     textTransform: 'uppercase',
     color: color.textFaint,
     marginBottom: 6,
@@ -173,6 +168,7 @@ const s = StyleSheet.create({
     borderWidth: 1,
     borderColor: semantic.borderStrong,
     borderRadius: radius.input,
+    ...squircle,
     color: color.chalk,
     fontSize: 16,
     minHeight: 48,

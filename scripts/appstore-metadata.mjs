@@ -26,12 +26,12 @@
  * WHAT IT DELIBERATELY DOES NOT DO:
  *   - Screenshots. scripts/store-screenshots.mjs uploads those.
  *   - App Privacy (the nutrition label). Apple exposes it, but getting it wrong is a
- *     legal statement about a minor's data, so it is answered in the console against
+ *     legal statement about users' data, so it is answered in the console against
  *     the table in docs/APP-STORE.md section 5 and read back by this script.
  *   - Submitting for review. That is `--submit`, and it is separate on purpose.
  *
  * CREDENTIALS come from the environment, never this file: the repository is public
- * and the App Review demo login reaches a real conversation with a minor in it.
+ * and the App Review demo login reaches a real conversation with the coach.
  *
  *   ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_P8_PATH (or ASC_KEY_P8 for the raw PEM)
  *   APP_REVIEW_DEMO_EMAIL, APP_REVIEW_DEMO_PASSWORD
@@ -92,12 +92,12 @@ WHAT YOU GET
 - Direct messages with your coaches
 - The practice and match calendar, with a workout timer that logs the minutes you actually trained
 - The Locker: worksheets and evaluations your coaches publish, filled in on your phone
-- Match Tracker: point-by-point scoring with live stats, and a camera and microphone mode that follows the ball and both players on the phone itself. Nothing is recorded or uploaded
+- Match Tracker: point-by-point scoring with live stats, and a camera mode that follows the ball and both players on the phone itself. Nothing is recorded or uploaded
 - Streak reminders on your own phone, with a switch to turn them off
 
 PRIVATE BY DESIGN
 
-Accounts are for Geneva College tennis. Signing up needs an invitation to your email address, from your coach. Players 18 and over manage their own consent. For a player under 18 the coach invites a parent or guardian as well, who can read every message between the coach and their player: not a setting, but a rule written into the database. Nobody can edit or delete a message after it is sent, the coach included.`,
+Accounts are for Geneva College tennis players and coaches, all 18 or over. Signing up needs an invitation to your email address, from your coach. Each player has one conversation, with their coaches. Nobody can edit or delete a message after it is sent, the coach included.`,
 
   // Changeable without a new build, so it carries the one sentence that sells this.
   promotionalText: 'Messages, the practice calendar and a match tracker with live stats, all in one private team app.',
@@ -126,11 +126,11 @@ export const placeholderUrls = () =>
  * THE TWO THAT DECIDE THE RATING:
  *   messagingAndChat    true  - private, invitation only, but it is still chat.
  *   userGeneratedContent true - the messages and the workflow answers. Private and
- *                               visible only to the coach and that family, but
+ *                               visible only to the coaches and that player, but
  *                               "nobody else can see it" is not what the question asks.
  *
  * Answering either of those false to chase a lower rating is a false statement on a
- * form about an app used by minors, so both are true and the rating is whatever that
+ * form Apple relies on, so both are true and the rating is whatever that
  * makes it. The review notes explain the safety model that goes with them.
  */
 export const AGE_RATING = {
@@ -160,8 +160,8 @@ export const AGE_RATING = {
   // workouts the coach publishes, a timer that logs minutes trained, a daily streak.
   // App Privacy declares Fitness data for exactly that reason, and an age-rating form
   // saying the same app has no health or wellness content contradicts the label a
-  // reviewer reads beside it. It is a capability shown to parents, not a rating raise,
-  // and ageRatingOverrideV2 below already fixes the band at 13+.
+  // reviewer reads beside it. It is a capability shown on the listing, not a rating
+  // raise, and ageRatingOverrideV2 below already fixes the band.
   healthOrWellnessTopics: true,
   messagingAndChat: true,
   userGeneratedContent: true,
@@ -171,26 +171,29 @@ export const AGE_RATING = {
   // The only web view renders HTML the coach publishes and is sandboxed
   // (src/workflowBridge.ts). There is no address bar and no way to reach the web.
   unrestrictedWebAccess: false,
-  // No age verification of any kind: the coach knows every family personally.
+  // No age verification in the app: the coach invites each player by the address on the
+  // college roster, and every player on it is 18 or over.
   ageAssurance: false,
-  // Athletes under 13 are given no login; their family uses the parent's account.
+  // There is nothing for a parent to control: the app has no accounts for minors.
   parentalControls: false,
 
   // APPLE COMPUTES 4+ FROM THE ANSWERS ABOVE AND THAT IS WRONG FOR THIS PRODUCT.
   // Under the age rating system Apple moved to in 2025, private chat and
-  // user-generated content no longer raise the band by themselves; they are shown to
-  // parents as capabilities instead. Left at the computed rating this app would be
-  // offered to under-13s, and the whole COPPA position here is that an athlete under
-  // 13 gets no login at all and trains from the parent's account. The override is
-  // how a developer says the intended audience is older than the content implies.
+  // user-generated content no longer raise the band by themselves; they are shown as
+  // capabilities instead. Left at the computed rating, an app with private chat to an
+  // adult coach would be offered to children. The override is how a developer says the
+  // audience is older than the content implies.
+  // OWNER'S CALL: every account holder is now 18+, so 18+ would describe the audience
+  // exactly; 13+ is the band this listing has always declared, and the content (no
+  // mature themes) does not by itself call for 18+. Change it here if you decide to.
   ageRatingOverrideV2: 'THIRTEEN_PLUS',
 };
 
 export const REVIEW_NOTES = `WHAT THE APP IS AND WHO IT IS FOR
-The team app for Geneva College men's and women's tennis (Beaver Falls, Pennsylvania): messages between the coaches and the players, the practice calendar, and a match tracker with live stats. Not a social network, a marketplace or an internal business tool. Audience: the coaches, the college players (18 and over), and, for any player under 18, a parent or guardian invited by the coach. Accounts exist only by invitation to an email address the coach has on file.
+The team app for Geneva College men's and women's tennis (Beaver Falls, Pennsylvania): messages between the coaches and the players, the practice calendar, and a match tracker with live stats. Not a social network, a marketplace or an internal business tool. Audience: the coaches and the college players, all 18 and over. Accounts exist only by invitation to an email address the coach has on file.
 
 HOW TO SET UP AND REACH EVERY FEATURE
-Use the demo account in the fields above. It is permanently verified: no one-time code, SMS, secondary device or inbox. It is already attached to a player record with two conversations and a calendar. Messages is the conversation with the coach. Calendar has scheduled workouts; tapping one opens a training timer. Locker holds worksheets, including the Match Tracker, which uses the camera and microphone. You holds the consent control, notification settings, and Account, which contains deletion. Nothing is sold in the app.
+Use the demo account in the fields above. It is permanently verified: no one-time code, SMS, secondary device or inbox. It is already attached to a player record with one conversation and a calendar. Messages is the conversation with the coach. Calendar has team practices, matches and scheduled workouts; tapping a workout opens a training timer. Locker holds worksheets, including the Match Tracker, which uses the camera. You holds notification settings and Account, which contains deletion. Nothing is sold in the app.
 
 EXTERNAL SERVICES
 Firebase Authentication (Google) for sign-in and Cloud Firestore (Google) for messages, schedules and match and training records. Nothing else. No analytics, crash reporting, advertising, tracking or AI service, and no payment processor, because nothing is sold. Notifications are local only, scheduled by the device clock: there is no push server and no APNs token. The Match Tracker's camera mode downloads a pose-detection library from jsDelivr and its model from Google on first use, and the worksheets load fonts from Google Fonts; the video is then analysed on the device. A coach may optionally connect their own Google Sheet so match statistics are posted there.
@@ -201,17 +204,17 @@ None. The app behaves identically everywhere, is English only, with no geo-gatin
 REGULATED INDUSTRY AND THIRD-PARTY MATERIAL
 Neither applies. This is college tennis. All content is written by the coaches or typed by the players; no licensed third-party material is included.
 
-SAFETY, SINCE A PLAYER MAY BE A MINOR
-Players 18 and over manage their own consent and have no parent on their conversation. For a player under 18, a guardian is a permanent reader on every conversation between the coach and that player, enforced by Firestore Security Rules, not by the UI. The coach cannot remove the guardian, nor edit or delete a message. The player sees a banner saying so. A player under 18 cannot send a message until the guardian grants consent, and the guardian can revoke it at any moment, locking the conversation immediately. Players under 13 get no login; those families use the parent's account, which is why the rating is 13 and over.
+SAFETY
+Every account holder is a coach or a college player, 18 or over, invited by email. Each conversation is between one player and their coaches only, enforced by Firestore Security Rules, not by the UI. No message can be edited or deleted after it is sent, by anyone, so the record is permanent and complete.
 
 USER GENERATED CONTENT, REPORTING AND BLOCKING
-The only content anyone creates is a message to their own coach and answers typed into a worksheet. There is no feed, profile or search, and no way for one user to reach another, so nobody meets a stranger's content. Reporting: You tab, "Report a concern", which opens an email to the account holder. It deliberately does not go to the coach, so a player can report the one adult they talk to. Blocking: for a player under 18, the guardian's consent switch on the You tab immediately stops that conversation, and each conversation can be muted. We will add any further control Apple considers necessary.
+The only content anyone creates is a message to their own coach and answers typed into a worksheet. There is no feed, profile or search, and no way for one user to reach another, so nobody meets a stranger's content. Reporting: You tab, "Report a concern", which opens an email to the account holder. It deliberately does not go to the coach, so a player can report the one person they talk to. Blocking: a player's only contacts are their own team's coaches, so there is no stranger to block; a player who wants out can delete their account from the You tab. We will add any further control Apple considers necessary.
 
-CAMERA AND MICROPHONE
-The Match Tracker, one optional tool, uses them. The camera watches the court to follow the ball and both players; the microphone listens for the pop of the racket to time each shot. No image or audio is ever recorded or transmitted. Each asks before opening the hardware, and the app works fully without either.
+CAMERA
+The Match Tracker, one optional tool, uses it. The camera watches the court to follow the ball and both players. No image is ever recorded or transmitted. It asks before opening the camera, and the app works fully without it. The app has no microphone access and never listens.
 
 ACCOUNT DELETION
-You tab, under Account. It deletes the login and that account's settings. Messages are retained deliberately and the screen says so: they are the safety record a guardian is promised, and nobody, the coach included, can delete one.`;
+You tab, under Account. It deletes the login and that account's settings. Messages are retained deliberately and the screen says so: they are the team's permanent record, and nobody, the coach included, can delete one.`;
 
 // App Store Connect caps the review notes at 4000 characters and refuses a longer
 // one at the API, after the rest of the metadata has already been pushed. Fail here

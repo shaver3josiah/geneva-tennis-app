@@ -8,30 +8,29 @@
  * components, the same stylesheet and the same navigator that ship in the binary,
  * against the local Firebase emulator, at the exact pixel sizes each store demands.
  *
- * WHY THE EMULATOR AND NOT A REAL ACCOUNT. The screenshots of a messaging app used by
- * minors would otherwise be photographs of a real family's conversation. `npm run
- * seed` writes a coach, a parent, a player and a thread that exist nowhere else.
+ * WHY THE EMULATOR AND NOT A REAL ACCOUNT. The screenshots of a messaging app would
+ * otherwise be photographs of a real player's conversation. `npm run seed` writes a
+ * coach, two players and their threads, which exist nowhere else.
  *
- * WHAT THE PICTURES HAVE TO SHOW. A store listing for this app is a safety claim, so
- * the set leads with the monitoring banner and ends on the consent switch, which are
- * the two things a parent is deciding about.
+ * WHAT THE PICTURES HAVE TO SHOW. The app as a player uses it, signed in as one:
+ * their conversation with the coach, the calendar, the Locker and their settings.
  *
  * ---------------------------------------------------------------------------
  * RUNNING IT  (four terminals' worth of setup, in order)
  * ---------------------------------------------------------------------------
  *   npx --yes firebase-tools@13 emulators:start --project geneva-tennis-dev \
  *     --only auth,firestore --config firebase/firebase.json
- *   npm run seed
- *   echo EXPO_PUBLIC_FIREBASE_PROJECT_ID=geneva-tennis-dev >> .env.local
+ *   npm run seed                          # also writes .env.local, project id included
  *   npx expo start --web --port 8081
  *   npm run screenshots                   # writes store/screenshots/
  *   npm run screenshots -- --upload       # captures, then sends the iPhone set to Apple
  *   npm run screenshots -- --upload-only  # sends what is already on disk
  *
- * THE PROJECT ID LINE IS NOT OPTIONAL AND ITS ABSENCE IS SILENT. The emulator serves
- * whatever project id a client asks for, so an app still pointing at a real project's
- * id talks to an empty database inside the same emulator and the screen says only
- * "Nearly there".
+ * THE PROJECT ID LINE IN .env.local IS NOT OPTIONAL AND ITS ABSENCE IS SILENT. The
+ * emulator serves whatever project id a client asks for, so an app still pointing at a
+ * real project's id talks to an empty database inside the same emulator and the screen
+ * says only "Nearly there". The seed writes it; an .env.local the seed did not write
+ * needs it added by hand.
  *
  * AFTERWARDS, so the app points at the real project again (the seed writes .env.local):
  *   npm run use-cloud
@@ -50,7 +49,7 @@ const UPLOAD = process.argv.includes('--upload') || process.argv.includes('--upl
 const SHOOT = !process.argv.includes('--upload-only');
 const CHROME = process.env.CHROME || 'C:/Program Files/Google/Chrome/Application/chrome.exe';
 
-const DEMO = { email: 'parent@genevatennis.test', password: 'geneva123' };
+const DEMO = { email: 'player@genevatennis.test', password: 'geneva123' };
 
 /**
  * Apple takes one 6.9-inch set and scales it to every other iPhone, and `app.json`
@@ -68,11 +67,11 @@ const DEVICES = {
 // Locker" is satisfied by the tab bar and proves nothing about what is on screen.
 // Each wait below names something only its own screen renders.
 const SHOTS = [
-  { name: '01-messages', path: '/', wait: "'You see everything'" },
-  { name: '02-conversation', path: '/thread/thread_coach_riley', wait: "'Riley'" },
+  { name: '01-messages', path: '/', wait: "'See you there'" },
+  { name: '02-conversation', path: '/thread/thread_coach_jordan', wait: "'Anything I should bring'" },
   { name: '03-calendar', path: '/calendar', wait: "'Su'" },
   { name: '04-locker', path: '/locker', wait: "'TRAINING WORKFLOWS'" },
-  { name: '05-consent', path: '/you', wait: "'Parent / Guardian'", before: 'grantConsent' },
+  { name: '05-you', path: '/you', wait: "'Streak reminders'" },
 ];
 
 // ---------------------------------------------------------------------------------
@@ -216,18 +215,6 @@ const DISMISS_INTRO = `
 `;
 
 /**
- * The seed deliberately leaves consent OFF, because "nobody has ever granted it" is
- * the honest starting state. The last screenshot is the granted one, so it is granted
- * here through the real switch rather than by writing the field behind the app's back.
- */
-const grantConsent = `
-  const sw = [...document.querySelectorAll('[role=switch]')][0];
-  if (sw && sw.getAttribute('aria-checked') !== 'true') sw.click();
-  await new Promise(r => setTimeout(r, 1200));
-  return sw ? sw.getAttribute('aria-checked') : 'no switch';
-`;
-
-/**
  * THE WEB BUILD HAS NO HOME INDICATOR, so react-native-safe-area-context reports a
  * bottom inset of zero and the tab bar sits flush against the viewport edge with its
  * labels clipped by a few pixels. A real iPhone reserves 34pt there and an Android
@@ -283,7 +270,6 @@ async function capture(page, device, dir) {
   for (const shot of SHOTS) {
     await page.evaluate(navigate(shot.path), `navigate ${shot.path}`);
     await sleep(900);
-    if (shot.before === 'grantConsent') await page.evaluate(grantConsent, 'grant consent');
     if (shot.wait) await page.waitFor(`document.body.innerText.includes(${shot.wait})`, { timeout: 30000 });
     await page.evaluate(PAD_TAB_BAR, 'pad tab bar');
     await sleep(700); // let the reveal settle; reduced motion makes this short

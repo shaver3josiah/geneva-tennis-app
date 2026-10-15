@@ -25,6 +25,7 @@ import { coachKeyFor } from './sha256';
 import { parseSubmissionId, periodKey, submissionId } from './period';
 import { clockLabel, projectDates } from './schedule';
 import { BUILTIN_WORKFLOWS, isBuiltin } from './worksheets.generated';
+import { ensureMember, moveFixture } from './matches';
 
 export { projectDates } from './schedule';
 import type { SessionType } from './theme';
@@ -60,11 +61,10 @@ const err = (label: string) => (e: unknown) => {
 // --- roles -----------------------------------------------------------------
 
 /**
- * Which of the three people is this? A coach is whoever has a /coaches/{uid} document,
- * which is exactly the question firestore.rules asks with exists() — so the screens drawn
- * are the screens the rules will serve. The other two are found by matching the signed-in
- * uid against the athlete record. Both queries are run because we do not know the answer
- * yet, and the rules permit each of them — the losing one simply comes back empty.
+ * Coach or player? A coach is whoever has a /coaches/{uid} document, which is exactly the
+ * question firestore.rules asks with exists() — so the screens drawn are the screens the
+ * rules will serve. A player is found by matching the signed-in uid against the athlete
+ * record. Anyone else comes back as a player with no athlete: not on the roster.
  */
 export async function resolveRole(
   uid: string
@@ -78,20 +78,17 @@ export async function resolveRole(
     return { role: 'coach', athlete: first ? ({ id: first.id, ...first.data() } as Athlete) : null };
   }
 
-  for (const [field, role] of [
-    ['guardianUid', 'parent'],
-    ['playerUid', 'player'],
-  ] as const) {
-    // Matches `resource.data.<field> == request.auth.uid` on /athletes.
-    const snap = await getDocs(query(collection(db, 'athletes'), where(field, '==', uid)));
-    if (!snap.empty) {
-      const d = snap.docs[0];
-      const athlete = { id: d.id, ...d.data() } as Athlete;
-      // An adult player holds BOTH slots, so the guardian query finds them first. They are
-      // the player, not a parent: the guardian's screens (consent, monitoring) are not theirs.
-      return { role: role === 'parent' && athlete.playerUid === uid ? 'player' : role, athlete };
-    }
-  }
+  // Matches `resource.data.<field> == request.auth.uid` on /athletes.
+  const mine = async (field: 'playerUid' | 'guardianUid') => {
+    const d = (await getDocs(query(collection(db, 'athletes'), where(field, '==', uid)))).docs[0];
+    return d ? ({ id: d.id, ...d.data() } as Athlete) : null;
+  };
+  const player = await mine('playerUid');
+  if (player) return { role: 'player', athlete: player };
+  // Half claimed: the guardian slot is written first and the player slot second, and the
+  // second write never landed. Still this player; src/session.tsx finishes the claim.
+  const half = await mine('guardianUid');
+  if (half && !half.playerUid && isAdult(half)) return { role: 'player', athlete: half };
   return { role: 'player', athlete: null };
 }
 
@@ -140,7 +137,7 @@ export function subscribeAthlete(athleteId: string, cb: (a: Athlete | null) => v
 
 /**
  * Every athlete this account can see, keyed by id — the coach's whole roster, or the
- * one athlete a family is attached to. Screens label a thread from the athlete named on
+ * player's own record. Screens label a thread from the athlete named on
  * that thread rather than from "the" athlete, so a second athlete does not inherit the
  * first one's name everywhere.
  */
@@ -155,7 +152,7 @@ export function subscribeAthletes(
   const q =
     role === 'coach'
       ? query(base)
-      : query(base, where(role === 'parent' ? 'guardianUid' : 'playerUid', '==', uid));
+      : query(base, where('playerUid', '==', uid));
   return onSnapshot(
     q,
     (snap) => {
@@ -170,8 +167,8 @@ export function subscribeAthletes(
 /** One athlete record this address was invited to, and which of its slots are still open. */
 export interface Invite {
   athleteId: string;
-  /** Every empty slot on that record that names this address, guardian first. A parent or
-   *  a player has one; an adult player (invited with no guardian) has both. */
+  /** Every empty slot on that record that names this address, guardian first. A player
+   *  is named in both slots, so a fresh invite has both. */
   fields: ('guardianUid' | 'playerUid')[];
 }
 
@@ -192,7 +189,10 @@ export async function findInvite(email: string): Promise<Invite | null> {
     try {
       const snap = await getDocs(query(collection(db, 'athletes'), where(emailField, '==', addr)));
       for (const d of snap.docs) {
-        if ((d.data() as Athlete)[uidField] !== '') continue;
+        const a = d.data() as Athlete;
+        // Only the adult shape. A record naming a different address in the other slot is
+        // a parent invitation from before every athlete was 18+, and is not claimed.
+        if (a[uidField] !== '' || !isAdult(a)) continue;
         const hit = found.get(d.id) ?? { athleteId: d.id, fields: [] };
         hit.fields.push(uidField);
         found.set(d.id, hit);
@@ -202,7 +202,7 @@ export async function findInvite(email: string): Promise<Invite | null> {
       console.warn(`[gt] invite lookup on ${emailField} failed:`, e);
     }
   }
-  // The first record wins, and the guardian query runs first, as it always has.
+  // The first record wins, and the guardian slot comes first, which claimInvite needs.
   return found.values().next().value ?? null;
 }
 
@@ -212,7 +212,7 @@ export async function findInvite(email: string): Promise<Invite | null> {
  * uid written is the caller's own — so this can be called optimistically.
  *
  * ONE write per slot, in order: `claimsSlot` in the rules allows exactly one uid field to
- * change per write, so an adult player's two slots cannot be claimed together.
+ * change per write, so a player's two slots cannot be claimed together.
  */
 export async function claimInvite(invite: Invite, uid: string) {
   for (const field of invite.fields) {
@@ -224,15 +224,14 @@ export const hasConsent = (a: Athlete | null | undefined): boolean =>
   Boolean(a && a.consentGrantedAt);
 
 /**
- * A player who is their own guardian: a college athlete, 18+, invited with no parent.
- * Both slots then hold one uid, so nobody else reads their thread and there is no
- * consent for anyone else to give. The flag covers a record not yet claimed; the uids
- * cover one written before the flag existed.
+ * The one record shape this app writes: a player (18+) named in both slots. The flag is
+ * on every invite; one address in both slots covers a record written before it existed.
  */
-export const isAdult = (a: Athlete | null | undefined): boolean =>
-  Boolean(a && (a.adult === true || (a.guardianUid && a.guardianUid === a.playerUid)));
+const isAdult = (a: Athlete): boolean =>
+  a.adult === true || (!!a.guardianEmail && a.guardianEmail === a.playerEmail);
 
-/** Only the guardian can call this and have it succeed; the rule enforces it server-side. */
+/** Only the guardian slot can call this and have it succeed (the rule enforces it), which
+ *  for an adult is the player. src/session.tsx grants it once, at first sign-in. */
 export function setConsent(athleteId: string, granted: boolean) {
   return updateDoc(doc(db, 'athletes', athleteId), {
     consentGrantedAt: granted ? serverTimestamp() : deleteField(),
@@ -240,42 +239,20 @@ export function setConsent(athleteId: string, granted: boolean) {
 }
 
 /**
- * Invite a player. Both uid slots start EMPTY: the player (and the parent, for a minor)
- * fill their own in by signing up with the address named here, which is the only way a
- * non-coach ever writes a uid onto this record.
- *
- * Leave the guardian blank for a college player (18+). The record then names the player
- * in both slots and is marked `adult`: they claim both with one address and manage their
- * own consent. A guardian entered means the original model, untouched.
- *
- * Leave playerEmail blank for a player under 13 — they get no login of their own and
- * the family shares the parent's account. That is the cheap COPPA-compliant path, and
- * it is a decision the coach makes per family rather than something the app guesses.
+ * Invite a player. Both uid slots start EMPTY, and the player fills both in by signing
+ * up with the address named here, which is the only way a non-coach ever writes a uid
+ * onto this record. Every athlete is 18+, so the record names the player in both slots.
  */
-export async function inviteAthlete(input: {
-  playerName: string;
-  guardianName?: string;
-  guardianEmail?: string;
-  playerEmail?: string;
-  age?: number;
-}) {
+export async function inviteAthlete(input: { playerName: string; playerEmail: string }) {
   const playerName = input.playerName.trim();
-  const guardianName = input.guardianName?.trim() ?? '';
-  const guardianEmail = input.guardianEmail?.trim().toLowerCase() ?? '';
-  const playerEmail = input.playerEmail?.trim().toLowerCase() ?? '';
-  const adult = !guardianName && !guardianEmail;
-  // Half a guardian is a typo, and an adult with no address of their own can never claim.
-  if (!adult && !(guardianName && guardianEmail)) {
-    throw new Error('Enter both the parent name and email, or leave both blank.');
-  }
-  if (adult && !playerEmail) throw new Error('An adult player needs their own email address.');
+  const playerEmail = input.playerEmail.trim().toLowerCase();
+  if (!playerName || !playerEmail) throw new Error('A player needs a name and an email address.');
   return addDoc(collection(db, 'athletes'), {
     playerName,
-    guardianName: adult ? playerName : guardianName,
-    guardianEmail: adult ? playerEmail : guardianEmail,
-    ...(playerEmail ? { playerEmail } : {}),
-    ...(adult ? { adult: true } : {}),
-    ...(input.age ? { age: input.age } : {}),
+    guardianName: playerName,
+    guardianEmail: playerEmail,
+    playerEmail,
+    adult: true,
     guardianUid: '',
     playerUid: '',
     joinedAt: serverTimestamp(),
@@ -284,72 +261,44 @@ export async function inviteAthlete(input: {
 }
 
 /**
- * Open the threads for a player who has signed up.
+ * Open the coach<->player thread for a player who has signed up.
  *
- * Cannot run earlier: the create rule demands the guardian's uid be among the readers,
- * and until she claims her slot that uid is the empty string. The player's thread is
- * skipped entirely when there is no player login, which is the under-13 shape.
+ * Cannot run earlier: the create rule demands the athlete's guardian uid among the readers,
+ * and until the player claims that slot it is the empty string. For an adult it is the
+ * player's own uid, so uniq() keeps the list at [coaches..., player].
  *
  * `coachUids` is every coach there is right now, so each of them can post: a thread is
  * immutable once created, and a coach who claims the role later can read it (the rules let
  * any coach) but cannot post in it.
- *
- * An adult player holds both slots (guardianUid === playerUid), so there is no parent to
- * talk to and nobody to monitor: one coach<->player thread, with each uid listed once.
- * The create rule still holds — it asks for the guardian's uid among the readers, and the
- * player's uid is that uid.
  */
 export async function createThreadsFor(athlete: Athlete, coachUids: string[]) {
   const uniq = (uids: string[]) => Array.from(new Set(uids.filter(Boolean)));
-  const adult = isAdult(athlete);
-  const writes: Promise<unknown>[] = [];
-
-  if (!adult) {
-    writes.push(
-      setDoc(doc(db, 'threads', `${athlete.id}_parent`), {
-        athleteId: athlete.id,
-        kind: 'coach-parent',
-        title: `${COACH_NAME} ↔ ${athlete.guardianName}`,
-        participants: uniq([...coachUids, athlete.guardianUid]),
-        readers: uniq([...coachUids, athlete.guardianUid]),
-      })
-    );
-  }
-
-  if (athlete.playerUid) {
-    writes.push(
-      setDoc(doc(db, 'threads', `${athlete.id}_player`), {
-        athleteId: athlete.id,
-        kind: 'coach-player',
-        title: `${COACH_NAME} ↔ ${athlete.playerName}`,
-        participants: uniq([...coachUids, athlete.playerUid]),
-        // The guardian reads but never posts. This array IS the monitoring guarantee,
-        // and the rules refuse to create the thread without her in it. For an adult she
-        // is the player, and uniq() keeps the list at [coaches..., player].
-        readers: uniq([...coachUids, athlete.playerUid, athlete.guardianUid]),
-      })
-    );
-  }
-
-  await Promise.all(writes);
+  await setDoc(doc(db, 'threads', `${athlete.id}_player`), {
+    athleteId: athlete.id,
+    kind: 'coach-player',
+    title: `${COACH_NAME} ↔ ${athlete.playerName}`,
+    participants: uniq([...coachUids, athlete.playerUid]),
+    readers: uniq([...coachUids, athlete.playerUid, athlete.guardianUid]),
+  });
 }
 
 // --- threads and messages --------------------------------------------------
 
 /**
- * One query serves all three roles. Everyone who may see a thread is in `readers` —
- * the coach and the athlete as participants, the guardian as a reader-only — so
+ * One query serves both roles. Everyone who may see a thread is in `readers`, so
  * `array-contains uid` is exactly the set the rule allows, with no per-role branching.
  */
 export function subscribeThreads(uid: string, cb: (t: Thread[]) => void): Unsubscribe {
   return onSnapshot(
     query(collection(db, 'threads'), where('readers', 'array-contains', uid)),
     (snap) => {
-      const threads = snap.docs.map((d) => ({ id: d.id, ...d.data() }) as Thread);
-      // The athlete's own thread first, then the parent thread — the order the preview
-      // uses, and the order that puts the thing you came for at the top.
-      threads.sort((a, b) => (a.kind === b.kind ? 0 : a.kind === 'coach-player' ? -1 : 1));
-      cb(threads);
+      // A coach-parent thread from before every athlete was 18+ stays in the database
+      // (no client can delete a thread) and is simply not listed.
+      cb(
+        snap.docs
+          .map((d) => ({ id: d.id, ...d.data() }) as Thread)
+          .filter((t) => t.kind === 'coach-player')
+      );
     },
     err('threads')
   );
@@ -463,7 +412,7 @@ export function subscribeEvents(
     );
   }
 
-  // A family needs both branches of the read rule, and one query cannot ask both
+  // A player needs both branches of the read rule, and one query cannot ask both
   // questions: athleteId == theirs covers their own sessions and anything scheduled
   // before they signed up, memberUids array-contains covers every coached session
   // they were written into. Merged by id, because a session they are the primary
@@ -489,7 +438,19 @@ export function subscribeEvents(
 
   const stops = [watch("own", query(base, where("athleteId", "==", athleteId)))];
   if (uid) stops.push(watch("shared", query(base, where("memberUids", "array-contains", uid))));
-  return () => stops.forEach((s) => s());
+  // Practices and fixtures: the rules' team branch, which asks for a /members document.
+  // A listener refused before that document lands never recovers, so it waits for
+  // ensureMember (memoised: the session has usually already asked).
+  let stopped = false;
+  if (uid && athleteId) {
+    ensureMember(uid, athleteId).then((ok) => {
+      if (ok && !stopped) stops.push(watch("team", query(base, where("audience", "==", "team"))));
+    });
+  }
+  return () => {
+    stopped = true;
+    stops.forEach((s) => s());
+  };
 }
 
 // --- the Locker ------------------------------------------------------------
@@ -628,22 +589,11 @@ export async function readPrefsOnce(uid: string): Promise<{ prefs: UserPrefs; co
 }
 
 /**
- * Stored under the muter's own uid, so a player cannot clear a mute his guardian set —
- * it is not in a document he is allowed to write.
- */
-export function setMuted(uid: string, prefs: UserPrefs, threadId: string, muted: boolean) {
-  const next = muted
-    ? Array.from(new Set([...(prefs.mutedThreads ?? []), threadId]))
-    : (prefs.mutedThreads ?? []).filter((t) => t !== threadId);
-  return setDoc(doc(db, 'users', uid), { ...prefs, mutedThreads: next }, { merge: true });
-}
-
-/**
  * Everything else that lives in the account's own preferences document: the chat
  * colour, and the reward counters.
  *
  * One writer for all of it, because they share a document and a partial `setDoc`
- * without the merge below would drop the mute list. `patch` is whatever changed;
+ * without the merge below would drop the mute list the rules still require. `patch` is whatever changed;
  * `prefs` is what the session already has loaded, so nothing needs re-reading first.
  */
 export function savePrefs(uid: string, prefs: UserPrefs, patch: Partial<UserPrefs>) {
@@ -656,8 +606,8 @@ export function savePrefs(uid: string, prefs: UserPrefs, patch: Partial<UserPref
  * screen to offer.
  *
  * It is the ONLY Firestore document an account owns outright, so it is the only one
- * deletion can remove. Messages are deliberately permanent — they are the record a
- * guardian is promised, and `allow update, delete: if false` on /threads/{tid}/messages
+ * deletion can remove. Messages are deliberately permanent — they are the record both
+ * sides rely on, and `allow update, delete: if false` on /threads/{tid}/messages
  * binds the coach too. The athlete record belongs to the coach. The deletion screen
  * says both of those in plain words rather than implying a clean sweep.
  */
@@ -668,7 +618,7 @@ export function deletePrefs(uid: string) {
 // --- the workout log -------------------------------------------------------
 
 /**
- * One completed session, written by the family, read by the coach.
+ * One completed session, written by the player, read by the coach.
  *
  * The reward counters in /users are private to the account and the coach cannot read
  * them by design. This is the shared half: a self-report, the same shape of trust as a
@@ -817,7 +767,7 @@ const newId = () => doc(collection(db, "ids")).id;
 export interface ScheduleInput {
   /**
    * The athlete records, not just their ids: a shared session has to write each
-   * family's uids into memberUids, and the rules check them against these same
+   * player's uid into memberUids, and the rules check them against these same
    * documents.
    */
   athletes: Athlete[];
@@ -838,19 +788,19 @@ export interface ScheduleInput {
   everyWeeks: number;
 }
 
-/** Everyone who may read a session: each athlete's guardian, and the athlete too
- *  where they have a login. An empty uid is a family that has not signed up, and it
- *  is dropped rather than written, because '' in a membership list would match a
- *  document whose own slot is still empty. */
+/** Everyone who may read a session: each athlete's uid (both slots hold the same one,
+ *  and the rules check the guardian slot). An empty uid is a player who has not signed
+ *  up, and it is dropped rather than written, because '' in a membership list would
+ *  match a document whose own slot is still empty. */
 export const audienceOf = (athletes: Athlete[]) =>
   Array.from(
     new Set(athletes.flatMap((a) => [a.guardianUid, a.playerUid]).filter((uid) => !!uid))
   );
 
 /** An athlete nobody has claimed yet cannot be put on a SHARED session: the rules
- *  refuse a membership list that does not carry their guardian, and their guardian
- *  has no uid to carry. Individual sessions are fine, and start resolving the moment
- *  the family signs up. */
+ *  refuse a membership list that does not carry their guardian slot, and that slot
+ *  has no uid to carry yet. Individual sessions are fine, and start resolving the
+ *  moment the player signs up. */
 export const canShareWith = (a: Athlete) => !!a.guardianUid;
 
 /** The most athletes one shared session can carry. The rules unroll their audience
@@ -950,6 +900,56 @@ export async function scheduleWorkout(input: ScheduleInput): Promise<number> {
 
 /** Edit one session in place. startsAt is handled by moveEvent, which also has to
  *  rewrite the stored clock label. */
+export interface TeamEventInput {
+  type: SessionType;
+  types?: SessionType[];
+  name: string;
+  location: string;
+  durationMin: number;
+  kind?: WorkoutKind;
+  blocks?: WorkoutBlock[];
+  notes?: string;
+  templateId?: string;
+  fixtureId?: string;
+}
+
+/**
+ * Events for the whole team, one document per date: practices, and a fixture's day.
+ *
+ * They name no athlete, so the rules run no audience check on them and every roster
+ * member reads them through the team branch. With no per-athlete gets to budget for,
+ * the run goes in ONE batch, all or nothing. More than one date shares a seriesId, so
+ * the editor's "Cancel them all" and "Delete them all" reach the whole plan.
+ */
+export async function scheduleTeam(dates: Date[], input: TeamEventInput): Promise<number> {
+  if (!dates.length) return 0;
+  if (dates.length > MAX_SCHEDULED) {
+    throw new Error(`That would write ${dates.length} sessions. The limit is ${MAX_SCHEDULED} in one go.`);
+  }
+  const seriesId = dates.length > 1 ? newId() : undefined;
+  const batch = writeBatch(db);
+  for (const date of dates) {
+    batch.set(doc(collection(db, 'events')), {
+      audience: 'team',
+      type: input.type,
+      types: input.types?.length ? input.types : [input.type],
+      name: input.name.trim(),
+      location: input.location.trim(),
+      startsAt: Timestamp.fromDate(date),
+      timeLabel: clockLabel(date, input.type),
+      durationMin: input.durationMin,
+      ...(input.kind ? { kind: input.kind } : {}),
+      ...(input.blocks?.length ? { blocks: input.blocks.map(blockBody) } : {}),
+      ...(input.notes?.trim() ? { notes: input.notes.trim() } : {}),
+      ...(input.templateId ? { templateId: input.templateId } : {}),
+      ...(input.fixtureId ? { fixtureId: input.fixtureId } : {}),
+      ...(seriesId ? { seriesId } : {}),
+    });
+  }
+  await batch.commit();
+  return dates.length;
+}
+
 export async function updateEvent(e: SessionEvent, patch: Partial<SessionEvent>) {
   return updateDoc(doc(db, 'events', e.id), {
     ...patch,
@@ -968,11 +968,12 @@ export async function moveEvent(e: SessionEvent, to: Date, keepTime = true) {
   const from = e.startsAt.toDate();
   const next = new Date(to);
   if (keepTime) next.setHours(from.getHours(), from.getMinutes(), 0, 0);
-  return updateDoc(doc(db, 'events', e.id), {
+  await updateDoc(doc(db, 'events', e.id), {
     startsAt: Timestamp.fromDate(next),
     timeLabel: clockLabel(next, e.type),
     ...(await freshAudience(e.athleteIds)),
   });
+  if (e.fixtureId) await moveFixture(e.fixtureId, next, clockLabel(next, e.type));
 }
 
 /**
@@ -987,12 +988,13 @@ export async function editEvent(
   when: Date,
   patch: Omit<Partial<SessionEvent>, "id" | "startsAt" | "timeLabel"> & { type: SessionType }
 ) {
-  return updateDoc(doc(db, "events", e.id), {
+  await updateDoc(doc(db, "events", e.id), {
     ...patch,
     startsAt: Timestamp.fromDate(when),
     timeLabel: clockLabel(when, patch.type),
     ...(await freshAudience(e.athleteIds)),
   } as Record<string, unknown>);
+  if (e.fixtureId) await moveFixture(e.fixtureId, when, clockLabel(when, patch.type));
 }
 
 export function deleteEvent(id: string) {
@@ -1060,7 +1062,9 @@ export async function pasteEvents(events: SessionEvent[], onto: Date): Promise<n
     const next = new Date(onto);
     next.setHours(from.getHours(), from.getMinutes(), 0, 0);
     return setDoc(doc(collection(db, 'events')), {
-      athleteId: e.athleteId,
+      // A team event names no athlete; its copy is a team event too.
+      ...(e.athleteId ? { athleteId: e.athleteId } : {}),
+      ...(e.audience ? { audience: e.audience } : {}),
       // The copy carries the original's audience, as it stands today rather than
       // as it was when the original was scheduled. Without it the rules reject the
       // write, and rightly so: a session nobody can read is worse than no session.

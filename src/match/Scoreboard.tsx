@@ -2,7 +2,7 @@ import { useMemo } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { MatchScore, type PlayerIdx, type PointRecord } from '../tennis';
 import type { Match } from '../types';
-import { color, radius, semantic } from '../theme';
+import { color, radius, semantic, squircle } from '../theme';
 
 interface Board {
   sets: Array<[number, number]>;
@@ -97,6 +97,7 @@ const s = StyleSheet.create({
     borderWidth: 1,
     borderColor: semantic.border,
     borderRadius: radius.card,
+    ...squircle,
     paddingHorizontal: 12,
     paddingVertical: 4,
   },
@@ -113,6 +114,7 @@ const s = StyleSheet.create({
     color: color.night,
     backgroundColor: color.win,
     borderRadius: 4,
+    ...squircle,
     overflow: 'hidden',
     paddingHorizontal: 5,
     paddingVertical: 1,
@@ -133,6 +135,7 @@ const s = StyleSheet.create({
     color: color.goldHot,
     backgroundColor: color.goldTint,
     borderRadius: 6,
+    ...squircle,
     overflow: 'hidden',
     paddingVertical: 2,
   },

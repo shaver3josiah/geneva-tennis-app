@@ -1442,7 +1442,7 @@ test('connector: createMatch and pushPoints upsert by point number', () => {
 // the tracker build inlines these files into ONE script
 // ======================================================================================
 
-const INLINED = ['score', 'stats', 'trends', 'xlsx', 'sheets'];
+const INLINED = ['score', 'reconcile', 'umpire', 'stats', 'trends', 'xlsx', 'sheets'];
 
 test('inlining rules: no export default or renames, single-line imports, unique top-level names, no forbidden APIs', () => {
   const files = readdirSync(SRC).filter((f) => f.endsWith('.js') && f !== 'index.js');
@@ -1472,7 +1472,7 @@ test('inlining rules: no export default or renames, single-line imports, unique 
   }
   for (const n of ['MatchScore', 'computeStats', 'detectTrends', 'buildXlsx', 'matchWorkbook', 'FORMATS']) assert.ok(declared.has(n), n);
   for (const n of declared.keys()) {
-    if (/^_/.test(n)) assert.match(n, /^_(sc|st|tr|xl|sh)_/, `${n}: private helpers carry a per-file prefix`);
+    if (/^_/.test(n)) assert.match(n, /^_(sc|rc|um|st|tr|xl|sh)_/, `${n}: private helpers carry a per-file prefix`);
   }
 });
 

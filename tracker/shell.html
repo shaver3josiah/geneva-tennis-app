@@ -175,6 +175,10 @@ canvas.mini{width:100%;display:block;border-radius:10px;background:#0f1a14}
 .sheet td{padding:6px;border-bottom:1px solid var(--line);white-space:nowrap;color:var(--lede)}
 .sheet tr:nth-child(even) td{background:rgba(255,255,255,.02)}
 .sheet tr.press td{background:var(--gold-tint)}
+.sheet tr.fixable{cursor:pointer}.sheet tr.fixable:hover td,.sheet tr.fixable:focus-visible td{background:rgba(255,255,255,.06)}
+.sheet tr.fixable:focus-visible{outline:2px solid var(--gold-hot,#DAAF48);outline-offset:-2px}
+.sheet td.fixc{color:var(--lede);font-weight:600}.sheet td.fixc.off{color:var(--faint,#82828F)}
+.sheet tr.doubt td.fixc{color:var(--gold-hot,#DAAF48)}
 .sheet td.good{color:var(--win);font-weight:600}.sheet td.bad{color:var(--danger);font-weight:600}
 .sheetwrap{overflow:auto;max-height:52vh;border:1px solid var(--line);border-radius:12px}
 .field{display:grid;gap:6px;margin-bottom:12px}

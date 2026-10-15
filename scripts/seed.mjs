@@ -1,9 +1,9 @@
 /**
  * npm run seed — fill the LOCAL Firebase emulators with the demo accounts and their
- * data, so the app runs end to end with no cloud project at all: a coach, a college
- * player (no guardian), and a minor with a parent.
+ * data, so the app runs end to end with no cloud project at all: a coach and two college
+ * players (every athlete on the team is 18+).
  *
- * It is also how cross-device messaging is proven: sign in as the parent on one client
+ * It is also how cross-device messaging is proven: sign in as a player on one client
  * and the coach on another, both pointed at this emulator, and a message sent in one
  * appears in the other through the same realtime listener the shipped app uses.
  *
@@ -35,6 +35,7 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { workflowDocs } from './workflow-docs.mjs';
+import { FORMATS } from '../src/tennis/score.js';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -153,14 +154,18 @@ const commit = (docs) =>
 // Fixed uids so they survive a reseed: any already-signed-in client keeps pointing at the
 // same people, and the coach document below is keyed by the coach's uid.
 const COACH = 'coach_demo_uid';
-const PLAYER = 'player_demo_uid'; // a college player: no guardian, manages their own consent
-const PARENT = 'parent_demo_uid'; // the parent of a minor on the team
-const TEEN = 'teen_demo_uid'; //     that minor's own login
-const ADULT = 'athlete_jordan'; //   the adult's athlete record
-const MINOR = 'athlete_riley'; //    the minor's athlete record
-const T_ADULT = 'thread_coach_jordan';
-const T_TEEN = 'thread_coach_riley';
-const T_PARENT = 'thread_coach_parent';
+const PLAYER = 'player_demo_uid'; //   Jordan's login
+const PLAYER2 = 'player2_demo_uid'; // Riley's login
+const JORDAN = 'athlete_jordan'; //    their athlete records
+const RILEY = 'athlete_riley';
+const T_JORDAN = 'thread_coach_jordan';
+const T_RILEY = 'thread_coach_riley';
+
+// [athlete id, thread id, uid, address, name, age]. Every athlete on the team is 18+.
+const PLAYERS = [
+  [JORDAN, T_JORDAN, PLAYER, 'player@genevatennis.test', 'Jordan Pierce', 19],
+  [RILEY, T_RILEY, PLAYER2, 'player2@genevatennis.test', 'Riley Chen', 20],
+];
 
 // The team's coach code, for THIS emulator only. Its SHA-256 names the coachKeys document
 // and what the rules compare a claim against. A real project sets its own, long and random,
@@ -174,8 +179,7 @@ const PASSWORD = 'geneva123';
 const USERS = [
   { localId: COACH, email: 'coach@genevatennis.test', displayName: 'Coach Morgan' },
   { localId: PLAYER, email: 'player@genevatennis.test', displayName: 'Jordan Pierce' },
-  { localId: PARENT, email: 'parent@genevatennis.test', displayName: 'Dana Chen' },
-  { localId: TEEN, email: 'teen@genevatennis.test', displayName: 'Riley Chen' },
+  { localId: PLAYER2, email: 'player2@genevatennis.test', displayName: 'Riley Chen' },
 ];
 
 const now = new Date();
@@ -183,34 +187,23 @@ const daysAgo = (d, h = 9, m = 0) =>
   new Date(now.getFullYear(), now.getMonth(), now.getDate() - d, h, m);
 
 /**
- * Seed conversation, in the voice of the demo copy.
- *
- * Jordan is a college player, so there is no parent and consent is already on: Jordan
- * answers the coach straight away.
- *
- * Riley is 17 and has a parent. Note what is NOT in Riley's thread: a single player
- * message. Consent starts OFF, so Riley has never been able to post — the thread is
- * one-sided on purpose. That is the gate worth watching open: grant consent as Dana, and
- * Riley's composer unlocks. Seeding player history would quietly contradict that demo.
+ * Seed conversation, in the voice of the demo copy. Both players are 18+ and their
+ * consent is already on, which is what the app writes for them at first sign-in, so
+ * each answers the coach straight away.
  */
 const MESSAGES = [
-  [T_ADULT, 'm01', COACH, 'Jordan, welcome to Geneva Tennis. This is where I will send the week: practice times, lineups and the film from the weekend.', daysAgo(6, 17, 12)],
-  [T_ADULT, 'm02', PLAYER, 'Thanks coach. Anything I should bring Thursday?', daysAgo(6, 18, 40)],
-  [T_ADULT, 'm03', COACH, 'Two rackets and water. Court 3 at 4pm, and we are on serve plus one.', daysAgo(6, 19, 2)],
-  [T_ADULT, 'm04', PLAYER, 'Got it. See you there.', daysAgo(5, 7, 55)],
+  [T_JORDAN, 'm01', COACH, 'Jordan, welcome to Geneva Tennis. This is where I will send the week: practice times, lineups and the film from the weekend.', daysAgo(6, 17, 12)],
+  [T_JORDAN, 'm02', PLAYER, 'Thanks coach. Anything I should bring Thursday?', daysAgo(6, 18, 40)],
+  [T_JORDAN, 'm03', COACH, 'Two rackets and water. Court 3 at 4pm, and we are on serve plus one.', daysAgo(6, 19, 2)],
+  [T_JORDAN, 'm04', PLAYER, 'Got it. See you there.', daysAgo(5, 7, 55)],
 
-  [T_TEEN, 'm01', COACH, 'Riley, welcome to Geneva Tennis. Everything we say in here is visible to your mom. That is not a punishment, it is how this works.', daysAgo(6, 17, 12)],
-  [T_TEEN, 'm02', COACH, 'Saw the film from Saturday. Your first step off the return is quicker. That is the work showing up.', daysAgo(4, 8, 41)],
-  [T_TEEN, 'm03', COACH, 'I put the 4-week serve and return block in the Locker. Start with week one.', daysAgo(2, 19, 3)],
-  [T_TEEN, 'm04', COACH, 'Once your mom switches consent on you can answer me right here.', daysAgo(1, 7, 55)],
-
-  [T_PARENT, 'm01', COACH, 'Hi Dana, Riley is on the schedule for the month. You can read every word we exchange, always.', daysAgo(7, 16, 20)],
-  [T_PARENT, 'm02', PARENT, 'Thank you. I will go through the calendar tonight.', daysAgo(7, 20, 48)],
-  [T_PARENT, 'm03', COACH, 'No rush. Riley cannot message me until you switch consent on in their profile. That one is yours to decide, not mine.', daysAgo(6, 9, 15)],
-  [T_PARENT, 'm04', PARENT, 'Appreciate that. One question about the Thursday sessions: where are those?', daysAgo(3, 21, 2)],
-  [T_PARENT, 'm05', COACH, 'The Geneva College tennis courts, 4pm. Bring water and a spare grip.', daysAgo(3, 21, 30)],
+  [T_RILEY, 'm01', COACH, 'Riley, welcome to Geneva Tennis. Saw the film from Saturday: your first step off the return is quicker. That is the work showing up.', daysAgo(4, 8, 41)],
+  [T_RILEY, 'm02', PLAYER2, 'Thanks coach. It finally feels automatic.', daysAgo(4, 12, 5)],
+  [T_RILEY, 'm03', COACH, 'I put the 4-week serve and return block in the Locker. Start with week one.', daysAgo(2, 19, 3)],
+  [T_RILEY, 'm04', PLAYER2, 'On it. Where are the Thursday sessions?', daysAgo(1, 7, 55)],
+  [T_RILEY, 'm05', COACH, 'The Geneva College tennis courts, 4pm. Bring water and a spare grip.', daysAgo(1, 8, 30)],
 ];
-const MESSAGE_COUNTS = { [T_ADULT]: 4, [T_TEEN]: 4, [T_PARENT]: 5 };
+const MESSAGE_COUNTS = { [T_JORDAN]: 4, [T_RILEY]: 5 };
 
 const COURTS = 'Geneva College tennis courts';
 
@@ -232,8 +225,8 @@ const SESSIONS = [
 ];
 const CANCELED = 8; // courts flooded — renders struck through with the word "Canceled"
 
-/** Three more, on the minor's calendar, so the parent's view has something to show. */
-const MINOR_SESSIONS = [
+/** Three more, on Riley's calendar, so a second player's view has something to show. */
+const RILEY_SESSIONS = [
   ['skills', 'Technique: Serve Toss', COURTS, 16, 0, '4:00 PM'],
   ['handle', 'Footwork: Ladder Drills', COURTS, 16, 0, '4:00 PM'],
   ['shoot', 'Return of Serve Block', COURTS, 16, 0, '4:00 PM'],
@@ -259,7 +252,93 @@ const eventsFor = (athleteId, prefix, sessions) =>
     ];
   });
 
-const events = [...eventsFor(ADULT, 'ev', SESSIONS), ...eventsFor(MINOR, 'evm', MINOR_SESSIONS)];
+/** The next weekday (0 is Sunday) strictly after today, as src/schedule.ts comingWeekday. */
+const coming = (dow, h, m) => {
+  const d = new Date(now.getFullYear(), now.getMonth(), now.getDate(), h, m);
+  d.setDate(d.getDate() + ((dow - d.getDay() + 7) % 7 || 7));
+  return d;
+};
+
+// Team events, the shape scheduleTeam in src/data.ts writes: no athlete on them, and every
+// roster member reads them. A practice plan, Mon-Thu 3:30 PM for three weeks, one series.
+const monday = coming(1, 15, 30);
+const PRACTICES = [0, 1, 2].flatMap((w) =>
+  [0, 1, 2, 3].map((k) => {
+    const d = new Date(monday);
+    d.setDate(d.getDate() + w * 7 + k);
+    return d;
+  })
+);
+const teamEvents = PRACTICES.map((d, i) => [
+  `events/practice_${String(i + 1).padStart(2, '0')}`,
+  {
+    audience: 'team',
+    type: 'skills',
+    types: ['skills', 'team'],
+    name: 'Team practice',
+    location: COURTS,
+    startsAt: d,
+    timeLabel: '3:30 PM',
+    durationMin: 120,
+    kind: 'coached',
+    seriesId: 'series_practice_demo',
+  },
+]);
+
+// A home fixture on the coming Saturday: the team's calendar day, and the two singles lines
+// the coach filled, as app/match/schedule.tsx writes them through createMatch.
+const SATURDAY = coming(6, 13, 0);
+const FIXTURE = 'fixture_westminster';
+const SAT_KEY = `${SATURDAY.getFullYear()}-${String(SATURDAY.getMonth() + 1).padStart(2, '0')}-${String(SATURDAY.getDate()).padStart(2, '0')}`;
+const college = FORMATS.find((f) => f.id === 'college');
+teamEvents.push([
+  `events/${FIXTURE}`,
+  {
+    audience: 'team',
+    type: 'team',
+    types: ['team'],
+    name: 'vs Westminster (home)',
+    location: COURTS,
+    startsAt: SATURDAY,
+    timeLabel: '1:00 PM',
+    durationMin: 240,
+    fixtureId: FIXTURE,
+  },
+]);
+const matches = [
+  [1, JORDAN, 'Jordan Pierce'],
+  [2, RILEY, 'Riley Chen'],
+].map(([n, athleteId, name]) => [
+  `matches/${FIXTURE}_s${n}`,
+  {
+    title: 'Geneva vs Westminster',
+    date: SAT_KEY,
+    kind: 'singles',
+    position: `#${n} Singles`,
+    names: [name, `Westminster #${n}`],
+    athleteId,
+    opponentSchool: 'Westminster',
+    formatId: college.id,
+    format: college.format,
+    firstServer: 0,
+    nearAtStart: 0,
+    status: 'live',
+    scoreLine: '',
+    pointCount: 0,
+    createdBy: COACH,
+    createdAt: daysAgo(1),
+    updatedAt: daysAgo(1),
+    fixtureId: FIXTURE,
+    startTime: '1:00 PM',
+    home: 'home',
+  },
+]);
+
+const events = [
+  ...eventsFor(JORDAN, 'ev', SESSIONS),
+  ...eventsFor(RILEY, 'evr', RILEY_SESSIONS),
+  ...teamEvents,
+];
 
 // --- run -------------------------------------------------------------------
 
@@ -289,82 +368,45 @@ await commit([
   // up a new account in the app and claim coach access with GENEVA-DEMO to try the flow.
   // The key the app's claim must name: a document called by the code's digest.
   [`coachKeys/${CODE_SHA256}`, { createdAt: 1 }],
-  [
-    `athletes/${ADULT}`,
-    {
-      // A college player invited with no guardian: both slots name Jordan, both are claimed
-      // by the same uid, and the record is marked adult. Consent is already on, which is
-      // what the app writes on Jordan's behalf the first time they sign in.
-      guardianUid: PLAYER,
-      playerUid: PLAYER,
-      guardianEmail: 'player@genevatennis.test',
-      playerEmail: 'player@genevatennis.test',
-      playerName: 'Jordan Pierce',
-      guardianName: 'Jordan Pierce',
-      adult: true,
-      age: 19,
-      joinedAt: daysAgo(8),
-      consentGrantedAt: daysAgo(8, 10),
-    },
-  ],
-  [
-    `athletes/${MINOR}`,
-    {
-      guardianUid: PARENT,
-      playerUid: TEEN,
-      // The addresses the coach invited. A signup only attaches to an athlete when a
-      // VERIFIED account with the matching address claims an empty uid slot — these two
-      // are already claimed here, so the demo can sign straight in.
-      guardianEmail: 'parent@genevatennis.test',
-      playerEmail: 'teen@genevatennis.test',
-      playerName: 'Riley Chen',
-      guardianName: 'Dana Chen',
-      age: 17,
-      joinedAt: daysAgo(8),
-      // consentGrantedAt is deliberately absent: consent starts OFF. Absent and null
-      // both read as "no consent" in the rules, and absent is the honest one — nobody
-      // has ever granted it.
-    },
-  ],
-  [
-    `threads/${T_ADULT}`,
-    {
-      athleteId: ADULT,
-      participants: [COACH, PLAYER],
-      // No guardian to monitor: the player's own uid is the guardian's, so it is listed once.
-      readers: [COACH, PLAYER],
-      kind: 'coach-player',
-      title: 'Coach Morgan ↔ Jordan',
-    },
-  ],
-  [
-    `threads/${T_TEEN}`,
-    {
-      athleteId: MINOR,
-      participants: [COACH, TEEN],
-      // The guardian is a READER here and not a participant: total visibility, no
-      // ability to post into her child's thread. That is the monitoring guarantee, and
-      // firestore.rules refuses to create this thread without her in the list.
-      readers: [COACH, TEEN, PARENT],
-      kind: 'coach-player',
-      title: 'Coach Morgan ↔ Riley',
-    },
-  ],
-  [
-    `threads/${T_PARENT}`,
-    {
-      athleteId: MINOR,
-      participants: [COACH, PARENT],
-      readers: [COACH, PARENT],
-      kind: 'coach-parent',
-      title: 'Coach Morgan ↔ Dana',
-    },
-  ],
+  ...PLAYERS.flatMap(([aid, tid, uid, email, name, age]) => [
+    [
+      `athletes/${aid}`,
+      {
+        // The shape inviteAthlete writes: the player named in both slots, both claimed by
+        // the same uid (a VERIFIED account at that address claims each empty slot; these
+        // are pre-claimed so the demo signs straight in). Consent is already on, which is
+        // what the app writes on the player's behalf the first time they sign in.
+        guardianUid: uid,
+        playerUid: uid,
+        guardianEmail: email,
+        playerEmail: email,
+        playerName: name,
+        guardianName: name,
+        adult: true,
+        age,
+        joinedAt: daysAgo(8),
+        consentGrantedAt: daysAgo(8, 10),
+      },
+    ],
+    [
+      `threads/${tid}`,
+      {
+        athleteId: aid,
+        participants: [COACH, uid],
+        // The rules want the guardian slot among the readers; it is the player's own uid,
+        // so it is listed once.
+        readers: [COACH, uid],
+        kind: 'coach-player',
+        title: `Coach Morgan ↔ ${name.split(' ')[0]}`,
+      },
+    ],
+  ]),
   ...MESSAGES.map(([tid, mid, senderUid, text, createdAt]) => [
     `threads/${tid}/messages/${mid}`,
     { senderUid, text, createdAt },
   ]),
   ...events,
+  ...matches,
   ...workflowDocs().map((w) => [
     `workflows/${w.id}`,
     {
@@ -381,16 +423,14 @@ await commit([
   ]),
 ]);
 console.log(
-  `  wrote    1 coach, 2 athletes, 3 threads, ${MESSAGES.length} messages, ${events.length} events, ` +
-    `${workflowDocs().length} workflows`
+  `  wrote    1 coach, ${PLAYERS.length} athletes, ${PLAYERS.length} threads, ${MESSAGES.length} messages, ${events.length} events ` +
+    `(${PRACTICES.length} team practices, 1 fixture), ${matches.length} matches, ${workflowDocs().length} workflows`
 );
 
 // --- read back -------------------------------------------------------------
 // A seed that prints "done" without looking is how you demo an empty app.
 
 const count = async (path) => ((await call(`${DOCS}/${path}?pageSize=100`)).documents ?? []).length;
-const adult = await call(`${DOCS}/athletes/${ADULT}`);
-const minor = await call(`${DOCS}/athletes/${MINOR}`);
 
 let ok = true;
 const fail = (msg) => {
@@ -400,21 +440,29 @@ const fail = (msg) => {
 
 for (const [path, want] of [
   ['coaches', 1],
-  ['config', 1],
-  ['athletes', 2],
-  ['threads', 3],
+  ['athletes', PLAYERS.length],
+  ['threads', PLAYERS.length],
   ...Object.entries(MESSAGE_COUNTS).map(([tid, n]) => [`threads/${tid}/messages`, n]),
   ['events', events.length],
+  ['matches', matches.length],
   ['workflows', workflowDocs().length],
 ]) {
   const got = await count(path);
   if (got !== want) fail(`${path}: expected ${want} docs, read back ${got}`);
 }
-if ('consentGrantedAt' in minor.fields) fail('consent is NOT off on the minor athlete doc');
-if (!('consentGrantedAt' in adult.fields)) fail('the adult player has no consent on record');
-if (adult.fields.guardianUid?.stringValue !== adult.fields.playerUid?.stringValue) {
-  fail('the adult record does not hold one uid in both slots');
+for (const [aid] of PLAYERS) {
+  const f = (await call(`${DOCS}/athletes/${aid}`)).fields;
+  if (!('consentGrantedAt' in f)) fail(`${aid} has no consent on record`);
+  if (!f.guardianUid?.stringValue || f.guardianUid.stringValue !== f.playerUid?.stringValue) {
+    fail(`${aid} does not hold one uid in both slots`);
+  }
 }
+// Team events name no athlete and say audience 'team', or no player's calendar shows them.
+const listed = (await call(`${DOCS}/events?pageSize=100`)).documents ?? [];
+const team = listed.filter((d) => d.fields?.audience?.stringValue === 'team');
+if (team.length !== teamEvents.length) fail(`expected ${teamEvents.length} team events, read back ${team.length}`);
+if (team.some((d) => 'athleteId' in d.fields)) fail('a team event carries an athleteId');
+if (team.filter((d) => d.fields.fixtureId?.stringValue === FIXTURE).length !== 1) fail('the fixture event is missing');
 const keyDoc = await call(`${DOCS}/coachKeys/${CODE_SHA256}`);
 if (!keyDoc?.name) fail('coachKeys/<digest of the demo code> was not written');
 
@@ -435,22 +483,27 @@ console.log(
     .sort()
     .join('  ')}`
 );
-const readers = (await call(`${DOCS}/threads/${T_TEEN}`)).fields.readers.arrayValue.values.map(
-  (v) => v.stringValue
-);
-if (!readers.includes(PARENT)) fail("the guardian is not in the minor's coach<->player readers");
 if (!ok) process.exit(1);
-console.log('  verified coach + code, adult consent on, minor consent off, guardian a reader, counts match');
+console.log(
+  '  verified coach + code, both players 18+ in both slots with consent on, ' +
+    `${PRACTICES.length} team practices + 1 fixture with ${matches.length} lines, counts match`
+);
 
 // --- point the app at all this ---------------------------------------------
 // Expo loads .env.local itself, so the next command below is one line and not three
 // PowerShell $env: assignments the operator has to get right.
+//
+// The project id line is not optional. Expo loads .env too, and a real .env names the real
+// project; the emulator serves whatever project id a client asks for, so without this the
+// app reads an empty namespace inside this same emulator and the seeded coach lands on
+// "Nearly there" with nothing on screen naming why.
 
 const MARK = '# written by npm run seed';
 const ENV = join(ROOT, '.env.local');
 const envBody =
   `${MARK} — local emulator demo. Delete this file to point the app at a real project.\n` +
-  `EXPO_PUBLIC_USE_EMULATOR=1\n`;
+  `EXPO_PUBLIC_USE_EMULATOR=1\n` +
+  `EXPO_PUBLIC_FIREBASE_PROJECT_ID=${PROJECT}\n`;
 // Never clobber an .env.local somebody else wrote; it may hold a real project's config.
 const envIsOurs = !existsSync(ENV) || readFileSync(ENV, 'utf8').startsWith(MARK);
 if (envIsOurs) writeFileSync(ENV, envBody, 'utf8');
@@ -467,7 +520,7 @@ const shadowed = envIsOurs && realProject;
 
 const L = (s = '') => console.log(s);
 L('\n' + '-'.repeat(72));
-L('  SIGN IN — same password for all four');
+L(`  SIGN IN — same password for all ${USERS.length}`);
 L();
 for (const u of USERS) L(`    ${u.email.padEnd(28)} ${PASSWORD}   ${u.displayName}`);
 L();
@@ -488,8 +541,9 @@ L(`  and claim coach access on the "Nearly there" screen with the code ${COACH_C
 L('  A real project sets its own code:  npm run set-coach-code -- "<a long random code>"');
 if (!envIsOurs) {
   L();
-  L('  .env.local exists and is not mine — left alone. Add this line:');
+  L('  .env.local exists and is not mine — left alone. Add these lines:');
   L('    EXPO_PUBLIC_USE_EMULATOR=1');
+  L(`    EXPO_PUBLIC_FIREBASE_PROJECT_ID=${PROJECT}`);
 }
 L();
 L('  NEXT (leave the emulators running in their own window):');
@@ -498,7 +552,7 @@ L('    stop this one first or it fails with a bare "port taken".');
 L();
 L('    npm run web');
 L();
-L('  For the cross-device proof, open it twice: sign in as the parent in one window');
+L('  For the cross-device proof, open it twice: sign in as a player in one window');
 L('  and the coach in the other. Both hit this one emulator, so a message sent in');
 L('  either shows up in the other with no refresh.');
 L('-'.repeat(72) + '\n');

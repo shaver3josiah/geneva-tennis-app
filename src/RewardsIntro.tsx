@@ -6,7 +6,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Celebrate, SPECS } from './Celebrate';
 import { CELEBRATIONS, isUnlocked, readState, type RewardState } from './rewards';
 import { Button } from './ui';
-import { color, radius, semantic, type, type IconName } from './theme';
+import { color, radius, semantic, type, type IconName, squircle } from './theme';
 
 /**
  * Shown once, the first time a player or a guardian opens the app, to explain what
@@ -175,6 +175,7 @@ const s = StyleSheet.create({
     borderWidth: 1,
     borderColor: semantic.borderStrong,
     borderRadius: radius.card,
+    ...squircle,
     padding: 12,
     justifyContent: 'center',
   },

@@ -3,10 +3,10 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Redirect, Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useSession } from '../src/session';
-import { hasConsent, isAdult, subscribeEvents } from '../src/data';
+import { subscribeEvents } from '../src/data';
 import type { SessionEvent } from '../src/types';
 import { Avatar, Body, Card, CardTitle, Empty, GhostButton, Tag } from '../src/ui';
-import { SESSION_TYPES, color, radius, semantic, type, typesOf } from '../src/theme';
+import { SESSION_TYPES, color, radius, semantic, type, typesOf, squircle } from '../src/theme';
 
 /**
  * One player, from the coach's side: who they are, what is coming up, and the two
@@ -53,8 +53,7 @@ export default function AthleteScreen() {
     );
   }
 
-  const consent = hasConsent(athlete);
-  const adult = isAdult(athlete);
+  const joined = Boolean(athlete.playerUid);
   const go = (params: Record<string, string>) =>
     router.push({ pathname: '/schedule', params: { athleteId: athlete.id, ...params } });
 
@@ -68,10 +67,10 @@ export default function AthleteScreen() {
           <Text style={s.name}>{athlete.playerName}</Text>
           <Text style={s.meta}>
             {athlete.age ? `Age ${athlete.age} · ` : ''}
-            {adult ? 'Adult player' : `Guardian: ${athlete.guardianName}`}
+            {athlete.playerEmail}
           </Text>
         </View>
-        <Tag tone={consent ? 'mon' : 'ro'}>{consent ? 'Active' : 'Pending'}</Tag>
+        <Tag tone={joined ? 'mon' : 'ro'}>{joined ? 'Signed up' : 'Invited'}</Tag>
       </View>
 
       <Card>
@@ -139,17 +138,7 @@ export default function AthleteScreen() {
         )}
       </Card>
 
-      {!consent && !adult && (
-        <Card>
-          <CardTitle>Consent is not granted</CardTitle>
-          <Body>
-            {athlete.guardianName} has not turned on training consent, so {athlete.playerName.split(' ')[0]}{' '}
-            cannot message you yet. Scheduling still works. They and their guardian both see
-            everything you put on this calendar.
-          </Body>
-        </Card>
-      )}
-      {!consent && adult && (
+      {!joined && (
         <Card>
           <CardTitle>Not signed up yet</CardTitle>
           <Body>
@@ -175,6 +164,7 @@ const s = StyleSheet.create({
     borderWidth: 1,
     borderColor: semantic.border,
     borderRadius: radius.cardLg,
+    ...squircle,
     padding: 14,
     marginBottom: 12,
   },

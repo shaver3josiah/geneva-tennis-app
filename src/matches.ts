@@ -12,6 +12,7 @@ import {
   serverTimestamp,
   setDoc,
   updateDoc,
+  where,
   writeBatch,
   type Unsubscribe,
 } from 'firebase/firestore';
@@ -61,6 +62,24 @@ export const fullTitle = (m: Pick<Match, 'position' | 'title'>) =>
 
 /** Today as 'YYYY-MM-DD' in local time. toISOString would hand back tomorrow's date to
  *  anyone charting an evening match west of Greenwich. */
+/**
+ * A fixture's calendar event moved: its lines move with it, so the Matches tab and the
+ * calendar never disagree about when the dual is. A line already charted stays on the day
+ * it was played; the points say when that was.
+ */
+export async function moveFixture(fixtureId: string, when: Date, startTime: string): Promise<number> {
+  const snap = await getDocs(query(collection(db, 'matches'), where('fixtureId', '==', fixtureId)));
+  const batch = writeBatch(db);
+  let n = 0;
+  for (const d of snap.docs) {
+    if ((d.data().pointCount ?? 0) > 0) continue;
+    batch.update(d.ref, { date: dayKey(when), startTime, updatedAt: serverTimestamp() });
+    n++;
+  }
+  if (n) await batch.commit();
+  return n;
+}
+
 export function dayKey(d = new Date()): string {
   const p = (n: number) => String(n).padStart(2, '0');
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
@@ -218,6 +237,10 @@ export interface NewMatch {
   firstServer: PlayerIdx;
   nearAtStart: PlayerIdx;
   date: string;
+  /** A line of a scheduled fixture (app/match/schedule.tsx). */
+  fixtureId?: string;
+  startTime?: string;
+  home?: Match['home'];
 }
 
 /**
@@ -247,6 +270,9 @@ export function createMatch(
     scoreLine: '',
     pointCount: 0,
     ...(sheet ? { sheetUrl: sheet.url, sheetId: sheet.sheetId } : {}),
+    ...(m.fixtureId ? { fixtureId: m.fixtureId } : {}),
+    ...(m.startTime ? { startTime: m.startTime } : {}),
+    ...(m.home ? { home: m.home } : {}),
     // The rule pins this to the caller. It is also who may delete the match besides the coach.
     createdBy: uid,
     createdAt: serverTimestamp(),
@@ -338,6 +364,19 @@ export async function saveClip(matchId: string, clip: ClipMessage, uid: string):
     if ((await getDoc(ref).catch(() => null))?.exists()) return;
     throw e;
   }
+}
+
+/**
+ * Before the first point: the opponent's real name (a scheduled line starts as
+ * "Westminster #2", because lineups are exchanged at the court), who serves first and
+ * who starts at the camera end. Only offered while the match has no points; changing
+ * the server under a charted match would rescore it.
+ */
+export function updateMatch(
+  id: string,
+  patch: Partial<Pick<Match, 'names' | 'title' | 'firstServer' | 'nearAtStart'>>
+) {
+  return updateDoc(doc(db, 'matches', id), { ...patch, updatedAt: serverTimestamp() });
 }
 
 export function setMatchFinal(id: string) {

@@ -13,7 +13,7 @@ import { useSession } from '../src/session';
 import { backend, isConfigured } from '../src/firebase';
 import { Logo } from '../src/Logo';
 import { Button, KeyboardForm } from '../src/ui';
-import { color, radius, semantic, type } from '../src/theme';
+import { color, radius, semantic, type, squircle } from '../src/theme';
 
 export default function SignIn() {
   const { user, signIn, resetPassword } = useSession();
@@ -175,9 +175,9 @@ const s = StyleSheet.create({
   inner: { paddingHorizontal: 24 },
   lede: { ...type.body, marginBottom: 26 },
   label: {
-    fontSize: 11,
-    fontWeight: '800',
-    letterSpacing: 1.4,
+    fontSize: 12,
+    fontWeight: '600',
+    letterSpacing: 0.6,
     textTransform: 'uppercase',
     color: color.textFaint,
     marginBottom: 6,
@@ -188,6 +188,7 @@ const s = StyleSheet.create({
     borderWidth: 1,
     borderColor: semantic.borderStrong,
     borderRadius: radius.input,
+    ...squircle,
     color: color.chalk,
     fontSize: 16,
     minHeight: 48,
@@ -199,6 +200,7 @@ const s = StyleSheet.create({
     borderWidth: 1,
     borderColor: color.gold,
     borderRadius: radius.card,
+    ...squircle,
     padding: 12,
     marginBottom: 8,
   },
@@ -209,6 +211,7 @@ const s = StyleSheet.create({
     marginTop: 12,
     padding: 12,
     borderRadius: radius.card,
+    ...squircle,
     borderWidth: 1,
     borderColor: color.blueLine,
     backgroundColor: color.blueTint,

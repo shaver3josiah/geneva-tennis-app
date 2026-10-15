@@ -1,27 +1,111 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   ActivityIndicator,
   Pressable,
-  ScrollView,
   StyleSheet,
   Text,
   View,
+  type AccessibilityState,
   type StyleProp,
   type ViewStyle,
 } from 'react-native';
+import Animated, { css, cubicBezier, useReducedMotion } from 'react-native-reanimated';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { KeyboardAwareScrollView } from 'react-native-keyboard-controller';
 import {
   SESSION_TYPES,
   color,
+  motion,
   radius,
   roleTint,
   semantic,
+  squircle,
   type,
   type IconName,
   type SessionType,
 } from './theme';
 import type { Role } from './types';
+
+/* ------------------------------------------------------------------ motion ---
+ * Reanimated 4 runs CSS transitions and keyframe animations on the UI thread, so these
+ * are declared as style, the way a web card would be, and need no shared values.
+ * Module-level constants on purpose: a keyframe object rebuilt every render would be
+ * re-parsed every render.                                                       */
+
+/** Expo-out. Starts at full speed, spends its time arriving. */
+export const EASE_OUT = cubicBezier(0.22, 1, 0.36, 1);
+
+/** A card arriving: a short rise into place. Opacity starts above zero so a card is never
+ *  fully invisible, even for the one frame before the animation attaches. */
+const ARRIVE = css.keyframes({
+  from: { opacity: 0.001, transform: [{ translateY: 10 }] },
+  to: { opacity: 1, transform: [{ translateY: 0 }] },
+});
+
+/**
+ * Entrance for the n-th card in a list that just loaded. `backwards` fill holds the
+ * first frame during the stagger delay and then hands back to the real style, so if the
+ * animation never runs the card simply sits where it belongs. Reduced motion skips it.
+ */
+export function useArrive(index?: number) {
+  const reduce = useReducedMotion();
+  if (reduce || index === undefined) return null;
+  return {
+    animationName: ARRIVE,
+    animationDuration: motion.enter,
+    animationDelay: Math.min(index, motion.staggerMax) * motion.stagger,
+    animationTimingFunction: EASE_OUT,
+    animationFillMode: 'backwards' as const,
+  };
+}
+
+/** The press: the surface sinks a little under the finger and lifts back slowly. Fast in,
+ *  slow out, which is what makes it feel physical rather than toggled. */
+export const pressMotion = (down: boolean) => (down ? m.pressIn : m.pressOut);
+
+/**
+ * A card you tap. The Pressable owns the hit area and the accessibility; the Animated.View
+ * inside it owns the look, so the press can scale the surface without moving the target.
+ * Pass `index` for a card in a freshly loaded list and it arrives in step with its siblings.
+ */
+export function PressCard({
+  children,
+  style,
+  onPress,
+  index,
+  disabled,
+  accessibilityLabel,
+  accessibilityState,
+}: {
+  children: React.ReactNode;
+  style?: StyleProp<ViewStyle>;
+  onPress: () => void;
+  index?: number;
+  disabled?: boolean;
+  accessibilityLabel?: string;
+  accessibilityState?: AccessibilityState;
+}) {
+  const arrive = useArrive(index);
+  return (
+    <Animated.View style={arrive}>
+      <Pressable
+        onPress={onPress}
+        disabled={disabled}
+        accessibilityRole="button"
+        accessibilityLabel={accessibilityLabel}
+        accessibilityState={accessibilityState}
+      >
+        {({ pressed }) => (
+          <Animated.View
+            style={[style, pressed && !disabled && { backgroundColor: color.inkHover }, pressMotion(pressed && !disabled)]}
+          >
+            {children}
+          </Animated.View>
+        )}
+      </Pressable>
+    </Animated.View>
+  );
+}
 
 /**
  * Page scaffold: night ground, consistent gutters.
@@ -162,9 +246,11 @@ export function Avatar({ name, role, size = 40 }: { name: string; role: Role; si
   );
 }
 
-export const Card = ({ children, style }: { children: React.ReactNode; style?: StyleProp<ViewStyle> }) => (
-  <View style={[s.card, style]}>{children}</View>
-);
+/** A static card. `index` makes it arrive like a list card, for one that appears on demand. */
+export function Card({ children, style, index }: { children: React.ReactNode; style?: StyleProp<ViewStyle>; index?: number }) {
+  const arrive = useArrive(index);
+  return <Animated.View style={[s.card, style, arrive]}>{children}</Animated.View>;
+}
 
 export const CardTitle = ({ children }: { children: React.ReactNode }) => (
   <Text style={s.cardTitle}>{children}</Text>
@@ -192,7 +278,7 @@ export function Tag({
   return (
     <View style={[s.tag, { backgroundColor: tint.bg, borderColor: tint.bd }]}>
       {icon ? <Ionicons name={icon} size={10.5} color={tint.fg} /> : null}
-      <Text style={{ color: tint.fg, fontSize: 10.5, fontWeight: '700', letterSpacing: 0.6 }}>
+      <Text style={{ color: tint.fg, fontSize: 11, fontWeight: '700', letterSpacing: 0.2 }}>
         {children}
       </Text>
     </View>
@@ -237,19 +323,24 @@ export function Setting({
         <Text style={s.settingTitle}>{title}</Text>
         <Text style={s.settingDesc}>{description}</Text>
       </View>
-      <View
+      <Animated.View
         style={[
           s.track,
           { backgroundColor: value ? on : 'rgba(255,255,255,0.14)' },
           // Its own fill is 1.42 against a card, so when the switch is off the outline
-          // IS the control boundary. borderStrong is only 2.15 against that fill.
-          !value && { borderWidth: 1, borderColor: color.textDim },
+          // IS the control boundary. borderStrong is only 2.15 against that fill. The
+          // width stays when on (transparent over the fill) so the knob's travel is constant.
+          !value && { borderColor: color.textDim },
+          m.switch,
         ]}
       >
         {/* Night when on, not bone: white on gold is 2.8:1 and on court blue 2.4:1, an
-            invisible knob on the one setting a parent cannot turn off. */}
-        <View style={[s.knob, value ? s.knobOn : s.knobOff]} />
-      </View>
+            invisible knob on the one setting a parent cannot turn off. It slides rather
+            than jumps, so the change of state is seen happening, not just its result. */}
+        <Animated.View
+          style={[s.knob, value ? s.knobOn : s.knobOff, { transform: [{ translateX: value ? KNOB_TRAVEL : 0 }] }, m.switch]}
+        />
+      </Animated.View>
     </Pressable>
   );
 }
@@ -283,26 +374,29 @@ export function Button({
 }) {
   // Pressed goes LIGHTER, not darker: the label is night, and night on goldDeep is 2.3:1.
   // Night is 7.0:1 on gold and 11.1:1 on goldHot.
+  const off = disabled || busy;
   return (
-    <Pressable
-      accessibilityRole="button"
-      disabled={disabled || busy}
-      onPress={onPress}
-      style={({ pressed }) => [
-        s.btn,
-        { backgroundColor: pressed ? color.goldHot : color.gold },
-        (disabled || busy) && { opacity: 0.5 },
-      ]}
-    >
-      {busy ? (
-        <ActivityIndicator color={color.night} />
-      ) : (
-        <Text style={s.btnLabel}>{label.toUpperCase()}</Text>
+    <Pressable accessibilityRole="button" accessibilityState={{ disabled: !!off, busy: !!busy }} disabled={off} onPress={onPress}>
+      {({ pressed }) => (
+        <Animated.View
+          style={[s.btn, { backgroundColor: pressed ? color.goldHot : color.gold }, pressMotion(pressed), off && { opacity: 0.5 }]}
+        >
+          {/* Sentence case, as written. Shouting every label in tracked caps made the one
+              primary action on a screen look like every other piece of chrome. */}
+          {busy ? <ActivityIndicator color={color.night} /> : <Text style={s.btnLabel}>{label}</Text>}
+        </Animated.View>
       )}
     </Pressable>
   );
 }
 
+/**
+ * The selected option's fill is one thumb that slides between options, the way the
+ * platform's own segmented control moves. Until the row has been measured the selected
+ * option paints its own fill, so the first frame is already correct.
+ */
+const SEG_PAD = 3;
+const SEG_GAP = 3;
 
 /**
  * A choice between two to four options, always visible. A picker would hide the
@@ -320,12 +414,24 @@ export function Segmented<T extends string>({
   onChange: (v: T) => void;
   label?: string;
 }) {
+  // Inner width: the row minus its 1px border and the padding on both sides.
+  const [inner, setInner] = useState(0);
+  const n = options.length;
+  const segW = inner > 0 ? (inner - SEG_GAP * (n - 1)) / n : 0;
+  const at = Math.max(0, options.findIndex((o) => o.value === value));
   return (
     <View
       style={s.segWrap}
       accessibilityRole="radiogroup"
       accessibilityLabel={label}
+      onLayout={(e) => setInner(e.nativeEvent.layout.width - 2 - SEG_PAD * 2)}
     >
+      {segW > 0 && (
+        <Animated.View
+          pointerEvents="none"
+          style={[s.segThumb, { width: segW, transform: [{ translateX: at * (segW + SEG_GAP) }] }, m.thumb]}
+        />
+      )}
       {options.map((o) => {
         const on = o.value === value;
         return (
@@ -337,7 +443,7 @@ export function Segmented<T extends string>({
             onPress={() => onChange(o.value)}
             style={({ pressed }) => [
               s.seg,
-              on && s.segOn,
+              on && segW === 0 && s.segOn,
               pressed && !on && { backgroundColor: color.inkHover },
             ]}
           >
@@ -434,22 +540,45 @@ export function GhostButton({
 }) {
   const fg = tone === 'danger' ? color.danger : color.chalk;
   return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={label}
-      disabled={disabled}
-      onPress={onPress}
-      style={({ pressed }) => [
-        s.ghost,
-        pressed && { backgroundColor: color.inkHover },
-        disabled && { opacity: 0.4 },
-      ]}
-    >
-      {icon ? <Ionicons name={icon} size={15} color={fg} /> : null}
-      <Text style={[s.ghostLabel, { color: fg }]}>{label}</Text>
+    <Pressable accessibilityRole="button" accessibilityLabel={label} disabled={disabled} onPress={onPress}>
+      {({ pressed }) => (
+        <Animated.View
+          style={[s.ghost, pressed && { backgroundColor: color.inkHover }, pressMotion(pressed), disabled && { opacity: 0.4 }]}
+        >
+          {icon ? <Ionicons name={icon} size={15} color={fg} /> : null}
+          <Text style={[s.ghostLabel, { color: fg }]}>{label}</Text>
+        </Animated.View>
+      )}
     </Pressable>
   );
 }
+
+/** Track 46 wide, a 1px border and 3px of padding each side, a 22px knob: 46 - 8 - 22. */
+const KNOB_TRAVEL = 16;
+const m = css.create({
+  pressIn: {
+    transform: [{ scale: 0.975 }],
+    transitionProperty: ['transform', 'backgroundColor'],
+    transitionDuration: motion.press,
+    transitionTimingFunction: EASE_OUT,
+  },
+  pressOut: {
+    transform: [{ scale: 1 }],
+    transitionProperty: ['transform', 'backgroundColor'],
+    transitionDuration: motion.settle,
+    transitionTimingFunction: EASE_OUT,
+  },
+  switch: {
+    transitionProperty: ['transform', 'backgroundColor', 'borderColor'],
+    transitionDuration: motion.settle,
+    transitionTimingFunction: EASE_OUT,
+  },
+  thumb: {
+    transitionProperty: ['transform', 'width'],
+    transitionDuration: motion.settle,
+    transitionTimingFunction: EASE_OUT,
+  },
+});
 
 const s = StyleSheet.create({
   page: { flex: 1, backgroundColor: semantic.surfacePage },
@@ -460,11 +589,12 @@ const s = StyleSheet.create({
     gap: 10,
     borderWidth: 1,
     borderRadius: radius.card,
+    ...squircle,
     padding: 12,
     marginBottom: 12,
   },
   bannerIcon: { fontSize: 15, marginTop: 1 },
-  bannerTitle: { fontSize: 13, fontWeight: '800', marginBottom: 3, letterSpacing: 0.2 },
+  bannerTitle: { fontSize: 13.5, fontWeight: '700', marginBottom: 3 },
   bannerBody: { fontSize: 13, lineHeight: 18.5, color: color.textBody },
 
   card: {
@@ -472,17 +602,14 @@ const s = StyleSheet.create({
     borderWidth: 1,
     borderColor: semantic.border,
     borderRadius: radius.cardLg,
+    ...squircle,
     padding: 14,
     marginBottom: 12,
   },
-  cardTitle: {
-    fontSize: 11,
-    fontWeight: '800',
-    letterSpacing: 1.4,
-    textTransform: 'uppercase',
-    color: color.textDim,
-    marginBottom: 10,
-  },
+  // A card's heading is a heading: sentence case and chalk, a step above the small-caps
+  // field labels inside it. Both used to be the same 11pt tracked caps, so a card read as
+  // a list of labels with no title.
+  cardTitle: { ...type.title, color: color.chalk, marginBottom: 10 },
 
   tag: {
     flexDirection: 'row',
@@ -490,6 +617,7 @@ const s = StyleSheet.create({
     gap: 3,
     borderWidth: 1,
     borderRadius: radius.badge,
+    ...squircle,
     paddingHorizontal: 7,
     paddingVertical: 3,
   },
@@ -504,21 +632,31 @@ const s = StyleSheet.create({
   },
   settingTitle: { fontSize: 14, fontWeight: '700', color: color.chalk, marginBottom: 2 },
   settingDesc: { fontSize: 12.5, lineHeight: 17, color: color.textDim },
-  track: { width: 46, height: 28, borderRadius: 14, padding: 3, justifyContent: 'center' },
+  track: {
+    width: 46,
+    height: 28,
+    borderRadius: 14,
+    ...squircle,
+    borderWidth: 1,
+    borderColor: 'transparent',
+    padding: 3,
+    justifyContent: 'center',
+  },
   knob: { width: 22, height: 22, borderRadius: 11 },
-  knobOn: { backgroundColor: color.night, alignSelf: 'flex-end' },
+  knobOn: { backgroundColor: color.night },
   knobOff: { backgroundColor: color.bone },
 
   empty: { alignItems: 'center', paddingVertical: 34 },
 
   btn: {
-    minHeight: 48,
+    minHeight: 50,
     borderRadius: radius.pill,
+    ...squircle,
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: 22,
   },
-  btnLabel: { color: color.night, fontWeight: '800', letterSpacing: 1.4, fontSize: 13.5 },
+  btnLabel: { color: color.night, fontWeight: '700', fontSize: 16, letterSpacing: -0.1 },
 
   segWrap: {
     flexDirection: 'row',
@@ -526,8 +664,9 @@ const s = StyleSheet.create({
     borderWidth: 1,
     borderColor: semantic.borderStrong,
     borderRadius: radius.card,
-    padding: 3,
-    gap: 3,
+    ...squircle,
+    padding: SEG_PAD,
+    gap: SEG_GAP,
   },
   seg: {
     flex: 1,
@@ -537,10 +676,21 @@ const s = StyleSheet.create({
     gap: 5,
     minHeight: 44,
     borderRadius: radius.chip,
+    ...squircle,
     paddingHorizontal: 6,
   },
   segOn: { backgroundColor: color.gold },
-  segLabel: { fontSize: 12.5, fontWeight: '700', color: color.textDim },
+  // Concentric with the row: 14 outside, less 1 border and 3 padding, is 10 inside.
+  segThumb: {
+    position: 'absolute',
+    left: SEG_PAD,
+    top: SEG_PAD,
+    bottom: SEG_PAD,
+    borderRadius: radius.chip,
+    ...squircle,
+    backgroundColor: color.gold,
+  },
+  segLabel: { fontSize: 13, fontWeight: '600', color: color.textDim },
   segLabelOn: { color: color.night },
 
   stepWrap: {
@@ -551,6 +701,7 @@ const s = StyleSheet.create({
     borderWidth: 1,
     borderColor: semantic.borderStrong,
     borderRadius: radius.card,
+    ...squircle,
     padding: 3,
     gap: 2,
   },
@@ -560,6 +711,7 @@ const s = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     borderRadius: radius.chip,
+    ...squircle,
   },
   stepValue: { minWidth: 74, textAlign: 'center', fontSize: 15, fontWeight: '800', color: color.chalk },
   stepSuffix: { fontSize: 12, fontWeight: '600', color: color.textDim },
@@ -571,7 +723,7 @@ const s = StyleSheet.create({
     alignSelf: 'flex-start',
     paddingVertical: 3,
   },
-  chipText: { fontSize: 11, fontWeight: '800', letterSpacing: 0.7, textTransform: 'uppercase' },
+  chipText: { fontSize: 11, fontWeight: '700', letterSpacing: 0.4, textTransform: 'uppercase' },
 
   ghost: {
     flexDirection: 'row',
@@ -579,11 +731,12 @@ const s = StyleSheet.create({
     justifyContent: 'center',
     gap: 7,
     minHeight: 44,
-    paddingHorizontal: 14,
+    paddingHorizontal: 16,
     borderRadius: radius.pill,
+    ...squircle,
     borderWidth: 1,
     borderColor: semantic.borderStrong,
     backgroundColor: semantic.surfaceCard,
   },
-  ghostLabel: { fontSize: 13.5, fontWeight: '700' },
+  ghostLabel: { fontSize: 14.5, fontWeight: '600' },
 });

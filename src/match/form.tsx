@@ -1,5 +1,5 @@
 import { Pressable, StyleSheet, Text, TextInput, View, type TextInputProps } from 'react-native';
-import { color, radius, semantic } from '../theme';
+import { color, radius, semantic, squircle } from '../theme';
 
 /** A labelled text field, the same shape as the roster's. */
 export function Field({
@@ -29,17 +29,20 @@ export function Chip({
   spoken,
   selected,
   onPress,
+  multi,
 }: {
   label: string;
   /** What a screen reader says, when the visible label leans on its group ("#1"). */
   spoken?: string;
   selected: boolean;
   onPress: () => void;
+  /** One of several that can be on together: a checkbox, not a radio. */
+  multi?: boolean;
 }) {
   return (
     <Pressable
-      accessibilityRole="radio"
-      accessibilityState={{ selected }}
+      accessibilityRole={multi ? 'checkbox' : 'radio'}
+      accessibilityState={multi ? { checked: selected } : { selected }}
       accessibilityLabel={spoken ?? label}
       onPress={onPress}
       hitSlop={4}
@@ -56,9 +59,9 @@ export const FieldLabel = ({ children }: { children: string }) => <Text style={f
 
 const f = StyleSheet.create({
   label: {
-    fontSize: 11,
-    fontWeight: '800',
-    letterSpacing: 1.2,
+    fontSize: 12,
+    fontWeight: '600',
+    letterSpacing: 0.6,
     textTransform: 'uppercase',
     color: color.textFaint,
     marginBottom: 6,
@@ -68,6 +71,7 @@ const f = StyleSheet.create({
     borderWidth: 1,
     borderColor: semantic.borderStrong,
     borderRadius: radius.input,
+    ...squircle,
     color: color.chalk,
     fontSize: 15,
     minHeight: 44,
@@ -79,6 +83,7 @@ const f = StyleSheet.create({
     justifyContent: 'center',
     paddingHorizontal: 14,
     borderRadius: radius.pill,
+    ...squircle,
     borderWidth: 1,
     borderColor: semantic.borderStrong,
     backgroundColor: semantic.surfaceCard,

@@ -20,7 +20,7 @@ import { useMatchAccess } from '../../src/match/useMatchAccess';
 import { Chip, Field, FieldLabel } from '../../src/match/form';
 import type { TeamSettings } from '../../src/types';
 import { Body, Button, Card, CardTitle, GhostButton, Loading, Screen, Segmented, Setting } from '../../src/ui';
-import { color, radius, semantic, type } from '../../src/theme';
+import { color, radius, semantic, type, squircle } from '../../src/theme';
 
 const SINGLES = [1, 2, 3, 4, 5, 6].map((n) => `#${n} Singles`);
 const DOUBLES = [1, 2, 3].map((n) => `#${n} Doubles`);
@@ -328,6 +328,7 @@ const s = StyleSheet.create({
     minHeight: 56,
     padding: 12,
     borderRadius: radius.card,
+    ...squircle,
     borderWidth: 1,
     borderColor: semantic.borderStrong,
     backgroundColor: semantic.surfaceInput,
@@ -342,9 +343,10 @@ const s = StyleSheet.create({
     borderWidth: 1,
     borderColor: semantic.borderStrong,
     borderRadius: radius.card,
+    ...squircle,
     padding: 3,
   },
-  dayBtn: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center', borderRadius: radius.chip },
+  dayBtn: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center', borderRadius: radius.chip, ...squircle },
   dateMain: { fontSize: 15, fontWeight: '800', color: color.chalk },
   dateSub: { fontSize: 11.5, color: color.textDim, fontVariant: ['tabular-nums'], marginTop: 1 },
   hint: { ...type.meta, lineHeight: 17, marginTop: 8 },

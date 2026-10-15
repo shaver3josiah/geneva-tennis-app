@@ -1,26 +1,26 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useSession, useNames } from '../../src/session';
 import { subscribeThreads, subscribeLastMessage } from '../../src/data';
 import type { Message, Thread } from '../../src/types';
-import { Avatar, Banner, Button, Card, CardTitle, Empty, Eyebrow, GhostButton, Screen, Tag } from '../../src/ui';
-import { color, radius, semantic, type } from '../../src/theme';
+import { Avatar, Banner, Button, Card, CardTitle, Empty, Eyebrow, GhostButton, PressCard, Screen } from '../../src/ui';
+import { color, radius, semantic, squircle, type } from '../../src/theme';
 
 /**
  * A chat cannot be conjured from this screen, so the button does not pretend it can.
  * A thread only exists after the coach invites a player on the Roster, they sign up
- * with that exact address, and the coach taps Open threads on their card. These are
+ * with that exact address, and the coach taps Open thread on their card. These are
  * those three steps, in the order they actually happen.
  */
 const STEPS = [
   'Invite the player by email on the Roster. Use the address they really gave you.',
   'They sign up with that address and confirm it. The app connects them to you.',
-  'Tap Open threads on their card. That is the new chat. A player under 18 gets a parent thread too.',
+  'Tap Open thread on their card. That is the new chat.',
 ];
 
 export default function Messages() {
-  const { user, role, consent, adult, prefs, athletesById } = useSession();
+  const { user, role, consent, athletesById } = useSession();
   const names = useNames();
   const router = useRouter();
   const [threads, setThreads] = useState<Thread[] | null>(null);
@@ -34,44 +34,20 @@ export default function Messages() {
   const locked = role === 'player' && !consent;
   const isCoach = role === 'coach';
 
-  // Players who signed up but have no thread yet. `guardianUid` is the same gate the
-  // Roster puts on its own Open threads button: a thread needs a real account to point
+  // Players who signed up but have no thread yet. `playerUid` is the same gate the
+  // Roster puts on its own Open thread button: a thread needs a real account to point
   // at, so an invite nobody has claimed is not something this button can finish.
   const waiting = useMemo(() => {
     if (!isCoach || threads === null) return [];
     const threaded = new Set(threads.map((t) => t.athleteId));
-    return Object.values(athletesById).filter((a) => a.guardianUid && !threaded.has(a.id));
+    return Object.values(athletesById).filter((a) => a.playerUid && !threaded.has(a.id));
   }, [isCoach, threads, athletesById]);
 
   return (
     <Screen>
-      {role === 'parent' && (
-        <Banner tone="watch" title="You see everything">
-          Every message between {names.coach} and {names.player.split(' ')[0]} appears here. You can
-          read it. You cannot post into it.
-        </Banner>
-      )}
-      {role === 'player' && !consent && !adult && (
-        <Banner tone="lock" title="Waiting on a parent">
-          {names.parent.split(' ')[0]} has not approved messaging yet. Ask them to turn on Training
-          consent in their app.
-        </Banner>
-      )}
-      {role === 'player' && !consent && adult && (
+      {locked && (
         <Banner tone="lock" title="Messaging is not on yet">
           Switching it on needs a connection. Close the app and open it again to try once more.
-        </Banner>
-      )}
-      {role === 'player' && consent && !adult && (
-        <Banner tone="watch" title={`${names.parent.split(' ')[0]} can read this`}>
-          Your parent sees every message in this thread. That is how the app works for players under
-          18.
-        </Banner>
-      )}
-      {role === 'coach' && (
-        <Banner tone="ok" title="On the record">
-          Every message you send a player under 18 is visible to their parent or guardian. Write
-          like it is on the record, because it is.
         </Banner>
       )}
 
@@ -94,7 +70,7 @@ export default function Messages() {
       </View>
 
       {isCoach && howTo && (
-        <Card>
+        <Card index={0}>
           <CardTitle>How a new chat starts</CardTitle>
           {STEPS.map((text, i) => (
             <View key={text} style={s.step}>
@@ -113,7 +89,7 @@ export default function Messages() {
 
           <View style={{ height: 14 }} />
           {/* This button navigates, it does not open anything. The Roster has its own
-              button literally labelled Open threads, and that is the one that writes the
+              button literally labelled Open thread, and that is the one that writes the
               thread, so naming this one after that action would be the same words twice
               with only the second one doing it. */}
           <Button
@@ -138,12 +114,12 @@ export default function Messages() {
           </Empty>
         ))}
 
-      {threads?.map((t) => (
+      {threads?.map((t, i) => (
         <ThreadRow
           key={t.id}
+          index={i}
           thread={t}
           locked={locked}
-          muted={(prefs.mutedThreads ?? []).includes(t.id)}
           onPress={() => !locked && router.push(`/thread/${t.id}`)}
         />
       ))}
@@ -152,17 +128,17 @@ export default function Messages() {
 }
 
 function ThreadRow({
+  index,
   thread,
   locked,
-  muted,
   onPress,
 }: {
+  index: number;
   thread: Thread;
   locked: boolean;
-  muted: boolean;
   onPress: () => void;
 }) {
-  const { role, user } = useSession();
+  const { role } = useSession();
   const names = useNames(thread.athleteId);
   const [last, setLast] = useState<Message | null>(null);
 
@@ -170,27 +146,20 @@ function ThreadRow({
   // that dozens of listeners, denormalise a lastMessage field onto the thread doc.
   useEffect(() => subscribeLastMessage(thread.id, setLast), [thread.id]);
 
-  // A parent watching the coach<->player thread is a reader, not a participant.
-  const monitoring = role === 'parent' && !thread.participants.includes(user?.uid ?? '');
   const other =
     role === 'coach'
-      ? thread.kind === 'coach-player'
-        ? { name: names.player, role: 'player' as const }
-        : { name: names.parent, role: 'parent' as const }
-      : monitoring
-        ? { name: names.player, role: 'player' as const }
-        : { name: names.coach, role: 'coach' as const };
-
-  const title = monitoring ? `Coach ↔ ${names.player.split(' ')[0]}` : other.name;
+      ? { name: names.player, role: 'player' as const }
+      : { name: names.coach, role: 'coach' as const };
+  const title = other.name;
 
   return (
-    <Pressable
+    <PressCard
+      index={index}
       onPress={onPress}
       disabled={locked}
-      accessibilityRole="button"
       accessibilityLabel={`Open conversation: ${title}`}
       accessibilityState={{ disabled: locked }}
-      style={({ pressed }) => [s.row, pressed && !locked && { backgroundColor: color.inkHover }, locked && { opacity: 0.55 }]}
+      style={[s.row, locked && { opacity: 0.55 }]}
     >
       <Avatar name={other.name} role={other.role} />
       <View style={{ flex: 1 }}>
@@ -201,17 +170,10 @@ function ThreadRow({
           <Text style={s.rowTime}>{locked ? '–' : timeOf(last)}</Text>
         </View>
         <Text style={s.rowPrev} numberOfLines={2}>
-          {locked ? 'Locked until consent' : (last?.text ?? 'No messages yet.')}
+          {locked ? 'Messaging is not on yet.' : (last?.text ?? 'No messages yet.')}
         </Text>
-        {(monitoring || muted) && (
-          <View style={s.tags}>
-            {monitoring && <Tag tone="mon" icon="eye-outline">Monitoring</Tag>}
-            {monitoring && <Tag tone="ro">Read only</Tag>}
-            {muted && <Tag tone="muted">Muted</Tag>}
-          </View>
-        )}
       </View>
-    </Pressable>
+    </PressCard>
   );
 }
 
@@ -240,13 +202,13 @@ const s = StyleSheet.create({
     borderWidth: 1,
     borderColor: semantic.borderStrong,
     borderRadius: radius.cardLg,
+    ...squircle,
     padding: 13,
     marginBottom: 10,
     minHeight: 64,
   },
   rowTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline', gap: 8 },
-  rowName: { flex: 1, fontSize: 15, fontWeight: '700', color: color.chalk },
+  rowName: { flex: 1, fontSize: 16, fontWeight: '600', letterSpacing: -0.2, color: color.chalk },
   rowTime: { ...type.meta, fontSize: 11.5 },
   rowPrev: { ...type.body, fontSize: 13.5, lineHeight: 19, marginTop: 3 },
-  tags: { flexDirection: 'row', gap: 6, marginTop: 8, flexWrap: 'wrap' },
 });

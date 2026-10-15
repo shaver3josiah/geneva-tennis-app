@@ -1,6 +1,6 @@
 import type { Timestamp } from 'firebase/firestore';
 
-export type Role = 'coach' | 'parent' | 'player';
+export type Role = 'coach' | 'player';
 
 /**
  * Field names here are load-bearing: firebase/firestore.rules validates them by
@@ -11,27 +11,28 @@ export type Role = 'coach' | 'parent' | 'player';
 export interface Athlete {
   id: string;
   /**
-   * '' until the invited person signs up and claims the slot. The coach sets the
+   * '' until the invited player signs up and claims the slot. The coach sets the
    * matching *Email field; the rules let exactly one verified account with that
    * address write its own uid here, exactly once.
+   *
+   * Every athlete is an adult (18+) and holds BOTH slots: the same name, the same
+   * address and, once claimed, the same uid. The rules still speak of a "guardian"
+   * (consent, thread readers, saved workflows), and for an adult that is the player.
    */
   guardianUid: string;
   playerUid: string;
   /** Who the coach invited. Claiming requires a VERIFIED account at this address. */
   guardianEmail?: string;
   playerEmail?: string;
-  /** Absent OR null both mean "no consent". Only the guardian can write it. */
+  /** Absent OR null both mean "no consent". Only the guardian slot can write it, which
+   *  for an adult is the player, granting it at first sign-in (src/session.tsx). */
   consentGrantedAt?: Timestamp | null;
   playerName: string;
   guardianName: string;
   age?: number;
   joinedAt?: Timestamp;
-  /**
-   * An adult player (a college athlete, 18+): invited with no guardian, so both slots
-   * carry the player's own name and address and, once claimed, the same uid. They manage
-   * their own consent. Optional, because every record written before it existed is a
-   * minor with a guardian and must keep reading as one. See isAdult() in src/data.ts.
-   */
+  /** Written on every invite. A record without it still counts as adult when both
+   *  slots name one address; see isAdult() in src/data.ts. */
   adult?: boolean;
 }
 
@@ -53,10 +54,10 @@ export interface Thread {
   athleteId: string;
   /** Who may post. */
   participants: string[];
-  /** Who may read. Superset of participants — the guardian sits here on the
-   *  coach<->player thread, which is the monitoring guarantee. */
+  /** Who may read: the coaches and the player. The rules refuse a thread without the
+   *  athlete's guardian slot in it, which for an adult is the player's own uid. */
   readers: string[];
-  kind: 'coach-player' | 'coach-parent';
+  kind: 'coach-player';
   title: string;
 }
 
@@ -74,22 +75,31 @@ export interface SessionEvent {
    * The athlete this session is primarily about, and always athleteIds[0].
    *
    * Kept even now that a coached session is one shared document, because the read
-   * rule's athleteId branch resolves through a get() at READ time: a family that
+   * rule's athleteId branch resolves through a get() at READ time: a player who
    * signs up AFTER a session was scheduled can still see it, which a denormalised
    * memberUids snapshot cannot do on its own.
+   *
+   * Absent on a team event (`audience: 'team'`), which names no athlete at all.
    */
-  athleteId: string;
+  athleteId?: string;
   /** Every athlete on the session. One entry for individual work, up to eight for a
    *  coached one (the ceiling the rules unroll to). */
   athleteIds?: string[];
   /**
-   * Every uid allowed to read it: each athlete's guardian, and the athlete too where
-   * they have a login. Denormalised so that deciding a read costs no document gets,
+   * Every uid allowed to read it: each athlete's own uid (their guardian slot, which the
+   * rules check, holds the same one). Denormalised so that deciding a read costs no document gets,
    * which is the whole reason a coached session can be one row instead of one per
    * athlete. The coach writes it and the rules check it against the athlete records,
    * because he is the monitored party and does not get to choose his own audience.
    */
   memberUids?: string[];
+  /**
+   * 'team': every roster member reads it (firestore.rules, the team branch on /events),
+   * so it carries no athleteId, athleteIds or memberUids. Practices and fixtures.
+   */
+  audience?: 'team';
+  /** Set on a fixture's calendar event. The same id is on each of its /matches lines. */
+  fixtureId?: string;
   /** The primary category, and always typesOf()[0]. Kept as the single source the
    *  calendar tints a day with, and the field firebase/firestore.rules already knew. */
   type: import('./theme').SessionType;
@@ -112,7 +122,7 @@ export interface SessionEvent {
    *  event per athlete, so this is per-athlete even when the session is shared. */
   kind?: WorkoutKind;
   /** A COPY of the template blocks taken at scheduling time, not a reference.
-   *  Editing a template must not silently rewrite what a family was told to do
+   *  Editing a template must not silently rewrite what a player was told to do
    *  three weeks ago, and reading it here costs no second document. */
   blocks?: WorkoutBlock[];
   durationMin?: number;
@@ -157,9 +167,9 @@ export interface SavedWorkflow {
 }
 
 /**
- * Private per-user preferences. Lives under the owner's own uid so the mute list
- * is structurally unreachable by anyone else — a player cannot clear a mute his
- * guardian set, because it is not in a document he can write.
+ * Private per-user preferences. Lives under the owner's own uid, so nobody else can
+ * read or write it. `mutedThreads` is still required by the rules; nothing in the app
+ * sets it any more.
  */
 export interface UserPrefs {
   mutedThreads: string[];
@@ -288,6 +298,11 @@ export interface Match {
   /** Set only by the live tracker, which is what makes it the honest "is anyone charting
    *  this right now" signal. updatedAt also moves when the coach marks a match final. */
   lastSyncAt?: Timestamp | null;
+  /** Written by app/match/schedule.tsx. Shared with the fixture's calendar event. */
+  fixtureId?: string;
+  /** '1:00 PM', the fixture's start, for the Matches tab header. */
+  startTime?: string;
+  home?: 'home' | 'away' | 'neutral';
 }
 
 export interface MatchSummaryLine {

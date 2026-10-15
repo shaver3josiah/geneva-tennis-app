@@ -146,14 +146,17 @@ export function computeStats(points) {
 
     // serve and return
     S.servicePoints.of += 1;
-    S.firstServeIn.of += 1; // every point starts with a first serve
     if (w === s) S.servicePoints.won += 1;
-    if (p.serve1In) {
+    // A point the camera never saw (the reconciler added it to keep the score right) was won
+    // by someone, but nothing is known about its serve or its rally.
+    const seen = p.outcome !== 'unseen';
+    if (seen) S.firstServeIn.of += 1; // every point starts with a first serve
+    if (seen && p.serve1In) {
       S.firstServeIn.won += 1;
       S.firstServeWon.of += 1;
       if (w === s) S.firstServeWon.won += 1;
     }
-    if (p.serveNo === 2) {
+    if (seen && p.serveNo === 2) {
       S.secondServeWon.of += 1; // a double fault is a lost second serve
       if (w === s) S.secondServeWon.won += 1;
     }
@@ -198,9 +201,11 @@ export function computeStats(points) {
 
     // rally length buckets, pressure and first point of a game belong to both players
     const bucket = ry <= 4 ? 'rallyShort' : ry <= 8 ? 'rallyMid' : 'rallyLong';
-    pl[0][bucket].of += 1;
-    pl[1][bucket].of += 1;
-    pl[w][bucket].won += 1;
+    if (seen) {
+      pl[0][bucket].of += 1;
+      pl[1][bucket].of += 1;
+      pl[w][bucket].won += 1;
+    }
     if (p.pressure) {
       pl[0].pressurePoints.of += 1;
       pl[1].pressurePoints.of += 1;

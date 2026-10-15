@@ -16,7 +16,7 @@
  * The gate is real and stays. src/session.tsx exempts only a coach, because the role is
  * a /coaches document that only a verified account holding the coach code can write.
  * Everyone else must verify, which is correct for a product where a stranger must not be able to
- * reach a minor's conversation by typing an address they do not own.
+ * reach a player's conversation by typing an address they do not own.
  *
  * What changes is that `emailVerified` is set HERE, through the Identity Toolkit admin
  * API, instead of by a human opening an inbox. Google's own rule (Play Console Help
@@ -28,8 +28,8 @@
  *
  * REJECTED, deliberately: a "demo mode" button on the sign-in screen, and a hardcoded
  * bypass keyed to the reviewer's address. Both are reported to work. Both put a door
- * into a child-safety app whose whole promise is that there is no way in without an
- * invitation, and this repository is public, so the door would be documented too.
+ * into an app whose whole promise is that there is no way in without an invitation,
+ * and this repository is public, so the door would be documented too.
  *
  * ---------------------------------------------------------------------------
  * WHY NOT firebase-admin
@@ -56,19 +56,24 @@ const COACH_NAME = process.env.EXPO_PUBLIC_COACH_NAME || 'Coach';
 // .env.example and by VALUE in docs/owner-open-items.md, which is not version
 // controlled. REVIEW_EMAIL is a real address the owner controls; printing it here
 // would publish it.
+//
+// REVIEW_EMAIL is the reviewer's own login: an adult PLAYER, the only kind of athlete
+// the app has. REVIEW_PLAYER_EMAIL is the separate player login an earlier version of
+// this script made when the reviewer was a parent; it is read only so the guard below
+// still recognises the synthetic record that address may sit on.
 const EMAIL = process.env.REVIEW_EMAIL;
 const PASSWORD = process.env.REVIEW_PASSWORD;
-const PLAYER_EMAIL = process.env.REVIEW_PLAYER_EMAIL;
-const PLAYER_PASSWORD = process.env.REVIEW_PLAYER_PASSWORD;
+const FORMER_EMAIL = process.env.REVIEW_PLAYER_EMAIL;
 
 // THE SYNTHETIC RECORD. Fixed ids, and nothing in this file writes to any athlete but
-// this one. That is the guardrail: the shortest path for a tired operator is to add the
-// reviewer as a second guardian on a REAL family's athlete, which would hand a Google
-// reviewer a real conversation about a real child. Making that impossible here beats
-// writing a sentence asking nobody to do it.
+// this one. That is the guardrail: the shortest path for a tired operator is to point the
+// reviewer at a REAL player's athlete record, which would hand a reviewer a real
+// person's conversation. Making that impossible here beats writing a sentence asking
+// nobody to do it.
 const ATHLETE = 'review-demo-athlete';
-const T_PARENT = 'review-demo-thread-parent';
 const T_PLAYER = 'review-demo-thread-player';
+// The reviewer's thread when they were a parent. Removed on provisioning; see provision().
+const T_FORMER_PARENT = 'review-demo-thread-parent';
 
 const FS = `https://firestore.googleapis.com/v1/projects/${PROJECT}/databases/(default)/documents`;
 const IDP = `https://identitytoolkit.googleapis.com/v1/projects/${PROJECT}`;
@@ -181,17 +186,19 @@ async function ensureUser(token, email, password, displayName) {
 
 /**
  * The guardrail, as a pure function. Returns the offending [field, value] when the
- * athlete id has been repurposed for a real family, else null.
+ * athlete id has been repurposed for a real player, else null.
  *
  * This is the one check that protects a person rather than a submission: the shortest
  * path for a tired operator is to attach the reviewer to a REAL athlete, which hands a
- * Google reviewer a real conversation about a real child. An empty record is safe
- * (nothing to destroy); a record naming any address but a review address is not.
+ * reviewer a real person's conversation. An empty record is safe (nothing to destroy);
+ * a record naming any address but a review address is not. `formerEmail` is the old
+ * separate player login (REVIEW_PLAYER_EMAIL), the one other review address the record
+ * can still carry.
  */
-export function unsafeTarget(f, email, playerEmail) {
+export function unsafeTarget(f, email, formerEmail) {
   for (const k of ['guardianEmail', 'playerEmail']) {
     const v = f?.[k];
-    if (v && v !== email && v !== playerEmail) return [k, v];
+    if (v && v !== email && v !== formerEmail) return [k, v];
   }
   return null;
 }
@@ -205,22 +212,20 @@ async function assertSafeTarget(token) {
     if (String(e).includes('404')) return; // does not exist yet, nothing to protect
     throw e;
   }
-  const f = plain(doc.fields);
-  for (const [k, v] of [['guardianEmail', f.guardianEmail], ['playerEmail', f.playerEmail]]) {
-    if (v && v !== EMAIL && v !== PLAYER_EMAIL) {
-      die(
-        `athletes/${ATHLETE} has ${k}=${v}, which is not a review address.\n` +
-        `  This script only ever writes the synthetic review athlete. Something has\n` +
-        `  repurposed that id for a real family, and overwriting it would destroy their\n` +
-        `  record. Nothing was changed.`
-      );
-    }
+  const bad = unsafeTarget(plain(doc.fields), EMAIL, FORMER_EMAIL);
+  if (bad) {
+    die(
+      `athletes/${ATHLETE} has ${bad[0]}=${bad[1]}, which is not a review address.\n` +
+      `  This script only ever writes the synthetic review athlete. Something has\n` +
+      `  repurposed that id for a real player, and overwriting it would destroy their\n` +
+      `  record. Nothing was changed.`
+    );
   }
 }
 
 /**
  * Every coach, oldest claim first, straight from /coaches with the admin token. The review
- * threads put each of them on as a participant, so any coach can answer a reviewer.
+ * thread puts each of them on as a participant, so any coach can answer a reviewer.
  */
 async function coachUids(token) {
   const res = await api(`${FS}/coaches?pageSize=50`, { token });
@@ -236,76 +241,63 @@ async function provision(token) {
   const coaches = await coachUids(token);
   if (!coaches.length) {
     die(
-      'There is no coach on this project yet, and the review threads need one to be on them.\n' +
+      'There is no coach on this project yet, and the review thread needs one to be on it.\n' +
       '  Sign up in the app and claim coach access first (docs/START-HERE.md), then run this again.'
     );
   }
   const COACH = coaches[0];
 
-  const guardian = await ensureUser(token, EMAIL, PASSWORD, 'Demo Parent');
-  console.log(`  guardian ${guardian.created ? 'created' : 'updated'}, emailVerified true`);
+  const player = await ensureUser(token, EMAIL, PASSWORD, 'Demo Player');
+  console.log(`  player   ${player.created ? 'created' : 'updated'}, emailVerified true`);
+  const uid = player.uid;
 
-  let playerUid = '';
-  if (PLAYER_EMAIL && PLAYER_PASSWORD) {
-    const p = await ensureUser(token, PLAYER_EMAIL, PLAYER_PASSWORD, 'Demo Player');
-    playerUid = p.uid;
-    console.log(`  player   ${p.created ? 'created' : 'updated'}, emailVerified true`);
-  } else {
-    console.log('  player   skipped (REVIEW_PLAYER_EMAIL unset) -- guardian-only athlete');
+  // An earlier version of this script made the reviewer a parent with a thread of their
+  // own. There are no parents any more, so take that thread down rather than leave a
+  // conversation on the reviewer's account the app no longer shows. Deleting a document
+  // leaves its subcollection, so the messages go first. Deleting what is not there is ok.
+  for (const mid of ['m1', 'm2', 'm3', 'm4']) {
+    await api(`${FS}/threads/${T_FORMER_PARENT}/messages/${mid}`, { token, method: 'DELETE' });
   }
+  await api(`${FS}/threads/${T_FORMER_PARENT}`, { token, method: 'DELETE' });
 
   const writes = [
     [`athletes/${ATHLETE}`, {
-      guardianUid: guardian.uid,
-      playerUid,
+      // The shape inviteAthlete writes: every athlete is 18+, named in both slots, and the
+      // same uid claims both. The rules' guardian checks (consent, thread readers) are
+      // satisfied by the player themselves.
+      guardianUid: uid,
+      playerUid: uid,
       guardianEmail: EMAIL,
-      playerEmail: PLAYER_EMAIL ?? '',
+      playerEmail: EMAIL,
       playerName: 'Demo Player',
-      guardianName: 'Demo Parent',
-      age: 15,
+      guardianName: 'Demo Player',
+      adult: true,
       joinedAt: daysAgo(21),
-      // Consent GRANTED, unlike the emulator seed. A reviewer needs to see a working
-      // conversation; the revoke switch on the You tab is what demonstrates the control,
-      // and it only reads as a control if it is currently on.
+      // Consent GRANTED, which is what the app writes for a player at first sign-in.
+      // Without it the composer is locked and a reviewer sees a dead conversation.
       consentGrantedAt: daysAgo(20),
     }],
-    [`threads/${T_PARENT}`, {
+    [`threads/${T_PLAYER}`, {
       athleteId: ATHLETE,
-      participants: [...coaches, guardian.uid],
-      readers: [...coaches, guardian.uid],
-      kind: 'coach-parent',
-      title: `${COACH_NAME} / Demo Parent`,
-    }],
-  ];
-
-  if (playerUid) {
-    writes.push([`threads/${T_PLAYER}`, {
-      athleteId: ATHLETE,
-      participants: [...coaches, playerUid],
-      // The guardian is a reader and not a participant: she sees everything and can post
-      // nothing. That is the monitoring guarantee the review notes describe, and it is
-      // the thing a reviewer should be able to see for themselves.
-      readers: [...coaches, playerUid, guardian.uid],
+      participants: [...coaches, uid],
+      // The rules want the athlete's guardian slot among the readers. It is the
+      // player's own uid, so it is listed once.
+      readers: [...coaches, uid],
       kind: 'coach-player',
       title: `${COACH_NAME} / Demo Player`,
-    }]);
-  }
+    }],
+  ];
 
   // Written for a reviewer to read. Nothing here is a real person's words, and none of
   // it says anything that would be odd to find quoted in a policy decision.
   const msgs = [
-    [T_PARENT, 'm1', COACH, 'Thanks for getting Demo signed up. Practice is Tuesday and Thursday at the Geneva College tennis courts.', daysAgo(6, 9, 12)],
-    [T_PARENT, 'm2', guardian.uid, 'Perfect. Is there anything they should bring the first week?', daysAgo(6, 9, 40)],
-    [T_PARENT, 'm3', COACH, 'Two rackets and water. I put a footwork workout on their calendar for the days in between.', daysAgo(6, 10, 2)],
-    [T_PARENT, 'm4', guardian.uid, 'Got it, thank you.', daysAgo(5, 18, 30)],
+    [T_PLAYER, 'p1', COACH, 'Thanks for getting signed up. Practice is Tuesday and Thursday at the Geneva College tennis courts.', daysAgo(6, 9, 12)],
+    [T_PLAYER, 'p2', uid, 'Perfect. Is there anything I should bring the first week?', daysAgo(6, 9, 40)],
+    [T_PLAYER, 'p3', COACH, 'Two rackets and water. I put a footwork workout on your calendar for the days in between.', daysAgo(6, 10, 2)],
+    [T_PLAYER, 'p4', COACH, 'Good work on the serve today. Keep the toss out in front.', daysAgo(4, 17, 5)],
+    [T_PLAYER, 'p5', uid, 'Thanks coach. I logged 50 serves tonight.', daysAgo(4, 20, 15)],
+    [T_PLAYER, 'p6', COACH, 'That is the way. See you Thursday.', daysAgo(4, 20, 30)],
   ];
-  if (playerUid) {
-    msgs.push(
-      [T_PLAYER, 'p1', COACH, 'Good work on the serve today. Keep the toss out in front.', daysAgo(4, 17, 5)],
-      [T_PLAYER, 'p2', playerUid, 'Thanks coach. I logged 50 serves tonight.', daysAgo(4, 20, 15)],
-      [T_PLAYER, 'p3', COACH, 'That is the way. See you Thursday.', daysAgo(4, 20, 30)]
-    );
-  }
   for (const [tid, mid, senderUid, text, createdAt] of msgs) {
     writes.push([`threads/${tid}/messages/${mid}`, { senderUid, text, createdAt }]);
   }
@@ -313,7 +305,7 @@ async function provision(token) {
   // THE CALENDAR, because the review notes send a reviewer to it. They say "Calendar
   // shows scheduled workouts; tapping one opens a training timer", and until this
   // existed the answer was an empty month -- while the coach's own seeded message two
-  // screens away said "I put a footwork workout on their calendar for the days in
+  // screens away said "I put a footwork workout on your calendar for the days in
   // between". A reviewer following written instructions to something that is not there
   // is the exact failure Apple already rejected once.
   //
@@ -323,7 +315,7 @@ async function provision(token) {
   // memberUids AND athleteId are both set: the read rule accepts either, and the
   // athleteId branch resolves through a get() at read time, so this survives the
   // account being re-created with a new uid after the deletion recording.
-  const audience = [guardian.uid, playerUid].filter(Boolean);
+  const audience = [uid];
   const EVENTS = [
     ['review-demo-event-1', daysAgo(-2, 17, 0), 'handle', 'Footwork and recovery', 45, [
       { id: 'b1', name: 'Split-step and recover', minutes: 10 },
@@ -355,7 +347,7 @@ async function provision(token) {
     await api(`${FS}/${path}`, { token, method: 'PATCH', body: { fields: fields(data) } });
   }
   console.log(
-    `  wrote    1 athlete, ${playerUid ? 2 : 1} thread(s), ${msgs.length} messages, ${EVENTS.length} calendar events`
+    `  wrote    1 athlete, 1 thread, ${msgs.length} messages, ${EVENTS.length} calendar events`
   );
 }
 
@@ -396,7 +388,8 @@ async function verify() {
       body: {
         structuredQuery: {
           from: [{ collectionId: 'athletes' }],
-          where: { fieldFilter: { field: { fieldPath: 'guardianUid' }, op: 'EQUAL', value: { stringValue: session.localId } } },
+          // The query src/data.ts resolveRole runs first, so this is the record the app finds.
+          where: { fieldFilter: { field: { fieldPath: 'playerUid' }, op: 'EQUAL', value: { stringValue: session.localId } } },
           limit: 1,
         },
       },
@@ -413,11 +406,18 @@ async function verify() {
   if (athlete) {
     const f = plain(athlete.fields);
     out.push([Boolean(f.consentGrantedAt), 'consent is granted, so the conversation is live']);
+    // Both slots, or the rules' guardian checks (consent, thread readers) fail for them.
+    out.push([f.guardianUid === session.localId, 'holds both slots of the record (an adult player)']);
   }
 
+  // Read, never written: a message posted to prove the reviewer CAN post would be
+  // permanent, because the rules refuse to delete one. Being a participant, with consent
+  // on, is exactly what canSend() in the rules asks.
   let msgCount = 0;
   try {
-    const m = await api(`${FS}/threads/${T_PARENT}/messages?pageSize=20`, { token: tok });
+    const t = await api(`${FS}/threads/${T_PLAYER}`, { token: tok });
+    out.push([plain(t.fields).participants?.includes(session.localId) === true, 'is a participant in their thread, so they can post']);
+    const m = await api(`${FS}/threads/${T_PLAYER}/messages?pageSize=20`, { token: tok });
     msgCount = (m.documents ?? []).length;
   } catch (e) {
     out.push([false, `thread read denied: ${e.message.slice(0, 120)}`]);
@@ -425,42 +425,10 @@ async function verify() {
   // "A reviewer who signs in to an empty app has been known to reject it as incomplete."
   out.push([msgCount >= 3, `conversation has ${msgCount} messages (needs 3+)`]);
 
-  // THE MONITORING PROMISE, checked rather than asserted. The review notes tell both
-  // stores that a guardian reads every word between the coach and her athlete and
-  // cannot post into it, and Apple asked specifically to see the controls that govern
-  // user-generated content. That claim is only true while the rules enforce it, so
-  // prove both halves with the reviewer's own token before saying it in a submission.
-  if (PLAYER_EMAIL) {
-    let seen = -1;
-    try {
-      const m = await api(`${FS}/threads/${T_PLAYER}/messages?pageSize=20`, { token: tok });
-      seen = (m.documents ?? []).length;
-    } catch {
-      seen = -1;
-    }
-    out.push([seen >= 1, `guardian reads her player's thread (${seen < 0 ? 'denied' : seen + ' messages'})`]);
-
-    // A write that SUCCEEDS here is the failure, so it is cleaned up rather than left
-    // sitting in a thread a reviewer is about to read.
-    const probe = `${FS}/threads/${T_PLAYER}/messages/rules-probe`;
-    let posted = false;
-    try {
-      await api(probe, {
-        token: tok, method: 'PATCH',
-        body: { fields: fields({ senderUid: session.localId, text: 'rules probe', createdAt: new Date() }) },
-      });
-      posted = true;
-      await api(probe, { token: tok, method: 'DELETE' }).catch(() => {});
-    } catch {
-      posted = false;
-    }
-    out.push([!posted, posted ? 'GUARDIAN CAN POST into her player thread' : 'guardian is refused posting into it']);
-  }
-
   // The review notes point a reviewer at the Calendar in as many words, so an empty one
   // is a broken instruction rather than a cosmetic gap -- and a coach message two
-  // screens away promises a workout is on it. Read it as the guardian, through the
-  // rules, the way her phone does.
+  // screens away promises a workout is on it. Read it as the player, through the
+  // rules, the way their phone does.
   let events = -1;
   try {
     const q = await api(`${FS}:runQuery`, {
@@ -477,7 +445,7 @@ async function verify() {
   } catch {
     events = -1;
   }
-  out.push([events >= 2, `calendar has ${events < 0 ? 'unreadable' : events} sessions the guardian can see (needs 2+)`]);
+  out.push([events >= 2, `calendar has ${events < 0 ? 'unreadable' : events} sessions the player can see (needs 2+)`]);
 
   return out;
 }

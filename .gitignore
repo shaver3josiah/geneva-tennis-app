@@ -58,3 +58,8 @@ fastlane/Preview.html
 
 # local tool config (preview launch, permissions)
 .claude/
+
+# test footage for the tracker (someone else's video, and 100+ MB): never into the public repo
+*.mp4
+*.mov
+*.webm

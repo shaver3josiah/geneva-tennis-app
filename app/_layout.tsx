@@ -29,7 +29,7 @@ export default function RootLayout() {
           screenOptions={{
             headerStyle: { backgroundColor: semantic.surfaceBand },
             headerTintColor: color.goldHot,
-            headerTitleStyle: { color: color.chalk, fontWeight: '800' },
+            headerTitleStyle: { color: color.chalk, fontWeight: '700' },
             headerShadowVisible: false,
             contentStyle: { backgroundColor: semantic.surfacePage },
           }}
@@ -41,11 +41,13 @@ export default function RootLayout() {
           <Stack.Screen name="roster" options={{ title: 'Roster' }} />
           <Stack.Screen name="delete-account" options={{ title: 'Delete account' }} />
           <Stack.Screen name="schedule" options={{ title: 'Add to the calendar' }} />
+          <Stack.Screen name="practice-plan" options={{ title: 'Plan practices' }} />
           <Stack.Screen name="athlete" options={{ title: 'Player' }} />
           <Stack.Screen name="thread/[id]" options={{ title: 'Messages' }} />
           <Stack.Screen name="workflow/[id]" options={{ title: 'Workflow' }} />
           <Stack.Screen name="train/[id]" options={{ title: 'Session' }} />
           <Stack.Screen name="match/new" options={{ title: 'New match' }} />
+          <Stack.Screen name="match/schedule" options={{ title: 'Schedule a match' }} />
           <Stack.Screen name="match/[id]" options={{ title: 'Match' }} />
           <Stack.Screen name="match/sheets" options={{ title: 'Google Sheets' }} />
           {/* Full screen from the first frame, and no edge swipe: the phone is being handled

@@ -6,9 +6,8 @@ codebase produces the iOS build and the Android `.apk`, and both talk to the sam
 project — so a message typed on an iPhone lands on an Android phone, and the other way
 round, with no bridge code in between.
 
-Players are college athletes, so almost everyone is an adult who manages their own account
-and consent. The original parent-monitoring model for a player under 18 is still here, intact,
-for the rare first-year who is one.
+Players are college athletes, every one of them 18 or older, so each manages their own
+account. The app has no parent or guardian role.
 
 ## The match tracker
 
@@ -32,8 +31,7 @@ email the file from their own account.
 | Role | Sees | Can do |
 |---|---|---|
 | **Coach** (head coach, assistant) | every thread, the roster's calendar, the Locker | message, schedule, publish HTML workflows, run the match tracker |
-| **Player** (18+) | their own thread with the coach, their calendar, the Locker | message the coach, save workflows, track matches — they manage their own consent |
-| **Parent** (only for a player under 18) | their own thread with the coach **and** the full coach↔player thread | message the coach, grant or revoke consent, mute notifications |
+| **Player** (18+) | their own thread with the coach, their calendar, the Locker | message the coach, save workflows, track matches |
 
 **There is no coach account in the code.** A coach is whoever has a `/coaches/{uid}`
 document, and the only way to write one is the team's coach code: sign up, confirm your email,
@@ -44,15 +42,12 @@ and on the *Nearly there* screen choose **I'm a coach**. The owner sets the code
 Two guarantees hold the product together, and both are enforced by
 [Firestore Security Rules](firebase/firestore.rules) rather than by the UI:
 
-1. **Consent gate.** A player under 18 has a read-only thread until their guardian grants
-   consent. Revoking it re-locks the thread immediately without deleting anything. A player
-   invited with no guardian (18+) is their own guardian: both slots on the record hold their
-   uid, and they grant their own consent on first sign-in.
-2. **Parent monitoring.** For a player under 18, the guardian's uid is on the coach↔player
-   thread's `readers` array from creation and cannot be removed — threads are immutable, and
-   messages can never be edited or deleted by anyone, the coach included. The player is *told*
-   this in a visible banner. Silent surveillance of a minor is both an ethics problem and an
-   App Review problem.
+1. **Invitation only.** A player is an athlete record the coach creates, naming the player
+   in both of its slots (the rules still call the first one the guardian's). Only a verified
+   account at that address can claim it, and the app grants the player's own consent the
+   first time they sign in; the rules refuse a player's message until it is on record.
+2. **A permanent record.** Threads are immutable, and messages can never be edited or
+   deleted by anyone, the coach included.
 
 The UI mirrors those rules; it does not implement them. A modified client gets the same
 answer, because the check runs on Google's servers.
@@ -93,13 +88,9 @@ npm start
 ```
 
 Press `i` for the iOS simulator, `a` for Android, or `w` for the browser. The seed
-script prints the four demo logins: a coach, a college player, and a parent with a minor.
-
-**Consent starts OFF for the minor on purpose.** Sign in as the teen and the composer is
-locked. Sign in as the parent, flip *Training consent* on the You tab, and the teen's
-composer unlocks — live, without either client restarting. The college player has no parent
-and is already consented. To try the coach claim, sign up a new account, confirm it, and
-claim coach access with the demo code `GENEVA-DEMO`.
+script prints the three demo logins: a coach and two college players, both already
+consented. To try the coach claim, sign up a new account, confirm it, and claim coach
+access with the demo code `GENEVA-DEMO`.
 
 ### Two sessions at once, for testing
 
@@ -113,7 +104,7 @@ Terminal 1 — the coach:
 npm run web:coach
 ```
 
-Terminal 2 — the parent or player:
+Terminal 2 — a player:
 
 ```bash
 npm run web:player
@@ -140,9 +131,9 @@ app/                     expo-router file routes
   index.tsx              auth gate
   sign-in.tsx
   (tabs)/                Messages · Calendar · Workouts (coach only) · Locker · You
-  thread/[id].tsx        conversation, with the monitoring banner
+  thread/[id].tsx        conversation
   workflow/[id].tsx      sandboxed WebView for a coach-published HTML doc (and the Match Tracker)
-  roster.tsx             invite a player (18+: no parent), open threads
+  roster.tsx             invite a player by name and email, open their thread
 src/
   firebase.ts            app/auth/db init; emulator wiring
   data.ts                every Firestore read and write, each shaped to a rule
@@ -171,10 +162,11 @@ npm run test:rules
 ```
 
 The rules suite boots the Firestore emulator itself and asserts the things that would be
-expensive to get wrong: that an athlete cannot post before consent, that a parent *can*
-message the coach before consent (talking to him is how she decides), that the coach can
-neither grant consent nor write the guardian out of a thread, that messages are
+expensive to get wrong: that an athlete cannot post before consent, that the coach can
+neither grant consent nor write the guardian slot out of a thread, that messages are
 permanent, and that the exact queries `src/data.ts` runs are the ones the rules permit.
+It still covers the parent-and-minor record the rules were first written for; the app no
+longer creates one.
 Both run in CI on every push.
 
 ---
@@ -219,6 +211,6 @@ listing copy, the privacy answers and the review notes for the submission itself
 - **Workflow HTML is capped at ~900 KB** by a security rule, below Firestore's 1 MiB
   document ceiling, so an oversized upload fails as a clear denial instead of an opaque
   write error.
-- **Under-13 athletes should not have logins.** COPPA attaches below 13. The cheapest
-  compliant path is a 13+ age rating and younger families using the parent account only.
-  That is an owner decision, not a code change.
+- **Every athlete is 18+.** The parent, guardian and minor workflow is gone from the app.
+  The store metadata in `scripts/appstore-metadata.mjs` still describes it and needs
+  rewriting before the next submission (see docs/APP-STORE.md).

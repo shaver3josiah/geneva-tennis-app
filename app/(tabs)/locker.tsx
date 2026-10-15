@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useSession, useNames } from '../../src/session';
 import {
@@ -13,8 +13,8 @@ import { periodLabel } from '../../src/period';
 import { summarize } from '../../src/workflowBridge';
 import { isBuiltin } from '../../src/worksheets.generated';
 import type { SavedWorkflow, Workflow, WorkoutLogEntry } from '../../src/types';
-import { Banner, Empty, Eyebrow, Screen } from '../../src/ui';
-import { color, radius, semantic, type } from '../../src/theme';
+import { Banner, Empty, Eyebrow, PressCard, Screen } from '../../src/ui';
+import { color, radius, semantic, squircle, type } from '../../src/theme';
 
 const CADENCE_LABEL: Record<string, string> = {
   daily: 'Every session',
@@ -23,7 +23,7 @@ const CADENCE_LABEL: Record<string, string> = {
 };
 
 export default function Locker() {
-  const { role, athlete, athletesById, adult } = useSession();
+  const { role, athlete, athletesById } = useSession();
   const names = useNames();
   const router = useRouter();
 
@@ -34,7 +34,7 @@ export default function Locker() {
 
   useEffect(() => subscribeWorkflows(setWorkflows), []);
 
-  // A family watches one athlete; the coach watches the whole roster.
+  // A player watches their own record; the coach watches the whole roster.
   useEffect(() => {
     if (role === 'coach' || !athlete?.id) return;
     return subscribeSubmissions(athlete.id, setMine);
@@ -72,16 +72,11 @@ export default function Locker() {
         </Banner>
       )}
       {role === 'player' && (
-        // The player is told, in the same plain terms the messaging banner uses. A form
-        // their coach assigns and their guardian reads must never look private to them.
-        <Banner
-          tone="watch"
-          title={adult ? `${names.coach} reads these` : `${names.coach} and your parent read these`}
-        >
-          What you write here is not private. That is the point.{' '}
-          {adult
-            ? 'It is how your coach sees the work you are putting in.'
-            : 'It is how the two of them see the work you are putting in.'}
+        // The player is told in plain terms. A form their coach assigns and reads must
+        // never look private to them.
+        <Banner tone="watch" title={`${names.coach} reads these`}>
+          What you write here is not private. That is the point. It is how your coach sees the
+          work you are putting in.
         </Banner>
       )}
 
@@ -92,9 +87,10 @@ export default function Locker() {
         <Empty icon="document-text-outline">Nothing published yet.{'\n'}{names.coach} posts workflows here.</Empty>
       )}
 
-      {workflows?.map((w) => (
+      {workflows?.map((w, i) => (
         <WorkflowRow
           key={w.id}
+          index={i}
           workflow={w}
           submissionCount={
             role === 'coach' ? 0 : Object.values(mine).filter((s) => s.workflowId === w.id).length
@@ -171,7 +167,7 @@ export default function Locker() {
       ) : (
         <>
           <Eyebrow style={{ marginTop: 22 }}>
-            {role === 'parent' ? `${names.player.split(' ')[0]}’s submissions` : 'My submissions'}
+            My submissions
           </Eyebrow>
           {sortSubmissions(mine).length === 0 ? (
             <Empty icon="document-text-outline">
@@ -226,29 +222,25 @@ const sortSubmissions = (subs: Record<string, SavedWorkflow>): [string, SavedWor
   );
 
 function WorkflowRow({
+  index,
   workflow,
   submissionCount,
   onPress,
 }: {
+  index: number;
   workflow: Workflow;
   submissionCount: number;
   onPress: () => void;
 }) {
   const cadence = workflow.cadence ?? 'once';
   return (
-    <Pressable
-      onPress={onPress}
-      accessibilityRole="button"
-      accessibilityLabel={`Open workflow: ${workflow.name}`}
-      style={({ pressed }) => [s.row, pressed && { backgroundColor: color.ink }]}
-    >
-      <View style={s.icon}>
-        <Text style={s.iconText}>HTML</Text>
-      </View>
+    <PressCard index={index} onPress={onPress} accessibilityLabel={`Open workflow: ${workflow.name}`} style={s.row}>
+      {/* No file-type tile and no byte count: a coach opens a worksheet by what it is
+          for, and "HTML · 4 KB" was the build system talking. */}
       <View style={{ flex: 1 }}>
         <Text style={s.name}>{workflow.name}</Text>
         <Text style={s.meta}>
-          {CADENCE_LABEL[cadence] ?? 'One-off'} · {formatSize(workflow.sizeBytes ?? 0)}
+          {CADENCE_LABEL[cadence] ?? 'One-off'}
           {/* The coach did not publish this one and cannot delete it: it ships with the
               app. Saying so is cheaper than the coach wondering where it came from. */}
           {isBuiltin(workflow.id) ? ' · Built in' : ''}
@@ -261,8 +253,8 @@ function WorkflowRow({
           </View>
         )}
       </View>
-      <Text style={s.chev}>›</Text>
-    </Pressable>
+      <Ionicons name="chevron-forward" size={18} color={color.textDim} />
+    </PressCard>
   );
 }
 
@@ -278,19 +270,12 @@ function SubmissionRow({
   const when = submission.updatedAt?.toDate?.();
   const period = periodLabel(workflow?.cadence ?? 'once', submission.periodKey ?? '');
   return (
-    <Pressable
+    <PressCard
       onPress={onPress}
-      accessibilityRole="button"
       accessibilityLabel={`Open submission: ${workflow?.name ?? 'workflow'}${period ? `, ${period}` : ''}`}
-      style={({ pressed }) => [
-        s.row,
-        { borderColor: color.blueLine },
-        pressed && { backgroundColor: color.ink },
-      ]}
+      style={[s.row, { borderColor: color.blueLine }]}
     >
-      <View style={[s.icon, { backgroundColor: color.blueTint, borderColor: color.blueLine }]}>
-        <Ionicons name="checkmark" size={17} color={color.courtBlue} />
-      </View>
+      <Ionicons name="checkmark-circle" size={22} color={color.courtBlue} />
       <View style={{ flex: 1 }}>
         <Text style={s.name}>
           {workflow?.name ?? 'Workflow'}
@@ -301,13 +286,10 @@ function SubmissionRow({
           {when ? ` · saved ${when.toLocaleDateString([], { month: 'short', day: 'numeric' })}` : ''}
         </Text>
       </View>
-      <Text style={s.chev}>›</Text>
-    </Pressable>
+      <Ionicons name="chevron-forward" size={18} color={color.textDim} />
+    </PressCard>
   );
 }
-
-const formatSize = (bytes: number) =>
-  bytes >= 1024 ? `${Math.round(bytes / 1024)} KB` : `${bytes} B`;
 
 const s = StyleSheet.create({
   row: {
@@ -318,22 +300,13 @@ const s = StyleSheet.create({
     borderWidth: 1,
     borderColor: semantic.borderStrong,
     borderRadius: radius.cardLg,
-    padding: 13,
+    ...squircle,
+    paddingVertical: 13,
+    paddingHorizontal: 16,
     marginBottom: 10,
     minHeight: 64,
   },
-  icon: {
-    width: 44,
-    height: 44,
-    borderRadius: radius.chip,
-    backgroundColor: color.goldTint,
-    borderWidth: 1,
-    borderColor: color.gold,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  iconText: { fontSize: 10, fontWeight: '800', color: color.goldHot, letterSpacing: 0.5 },
-  name: { fontSize: 15, fontWeight: '700', color: color.chalk },
+  name: { fontSize: 16, fontWeight: '600', letterSpacing: -0.2, color: color.chalk },
   meta: { ...type.meta, marginTop: 3 },
   pill: {
     alignSelf: 'flex-start',
@@ -342,11 +315,11 @@ const s = StyleSheet.create({
     borderWidth: 1,
     borderColor: color.blueLine,
     borderRadius: radius.badge,
+    ...squircle,
     paddingHorizontal: 7,
     paddingVertical: 2,
   },
   pillText: { fontSize: 10.5, fontWeight: '700', color: color.courtBlue },
-  chev: { fontSize: 22, color: color.textDim, paddingHorizontal: 2 },
   progLabel: {
     ...type.eyebrow,
     fontSize: 10,
@@ -357,12 +330,5 @@ const s = StyleSheet.create({
   logName: { flex: 1, fontSize: 13.5, fontWeight: '700', color: color.chalk },
   logMeta: { fontSize: 11.5, color: color.textDim },
   progMore: { ...type.meta, marginTop: 2 },
-  rosterName: {
-    fontSize: 13,
-    fontWeight: '800',
-    color: color.goldHot,
-    letterSpacing: 0.6,
-    textTransform: 'uppercase',
-    marginBottom: 8,
-  },
+  rosterName: { fontSize: 15, fontWeight: '700', letterSpacing: -0.1, color: color.goldHot, marginBottom: 6 },
 });

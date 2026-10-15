@@ -35,7 +35,7 @@ These need your Apple account or your private keys. Nobody can do them for you.
 - Create the Google Play app record, and the service account that lets CI upload to
   it (section 7). Play has no API that creates an app.
 - Answer **App Privacy** in App Store Connect and **Data safety** in the Play Console.
-  Neither has an API; both are legal statements about a child's data, and the answers
+  Neither has an API; both are legal statements about your users' data, and the answers
   are written out in `APP-STORE.md` section 5.
 - Paste every secret in the §4 table into GitHub as a repository secret, `ENV_FILE`
   included. That one is not an Apple or Android key and is easy to skip, and skipping it
@@ -266,7 +266,7 @@ This builds without creating a tag or a release.
 
 A TestFlight build stops being installable **90 days after upload**. Nobody is
 warned — the app just disappears from a tester's phone one day, and the first you
-hear about it is a parent saying it is gone.
+hear about it is a player saying it is gone.
 
 `ios-testflight.yml` re-uploads on the 1st of every month to keep that from
 happening. You do not have to do anything, but two things are worth knowing:
@@ -280,7 +280,7 @@ happening. You do not have to do anything, but two things are worth knowing:
   plain-text record of the last upload.
 
 If you ever see the keep-alive failing, fix it rather than muting it — the
-consequence is silent, and it lands on the families, not on you.
+consequence is silent, and it lands on the players, not on you.
 
 ## 7. Google Play
 
@@ -308,7 +308,7 @@ has an API:
 | App access | All functionality is behind a login. Give the demo credentials from `docs/owner-open-items.md` and the instructions from `APP-STORE.md` section 6 |
 | Ads | No ads |
 | Content rating | Same answers as Apple's: private messaging yes, user-generated content yes, no unrestricted web access, nothing else |
-| Target audience | **13 and over.** Do not tick an under-13 age band: it opts the app into the Families policy, and the whole design here is that an athlete under 13 has no login and trains from the parent's account |
+| Target audience | **18 and over.** Every athlete is a college player. Do not tick an under-13 age band: it opts the app into the Families policy |
 | Data safety | **Use the Play table under 7.1.1 below, not Apple's.** Same data, different category names, and one of Apple's (Other user content) has no Play equivalent |
 | Government apps / financial / health | No to all |
 
@@ -317,7 +317,7 @@ has an API:
 Apple's table in `APP-STORE.md` section 5 is the same data, but Play names its
 categories differently, and Apple's "Other user content" has no Play equivalent. Filling
 Play's form from Apple's names is how the MESSAGES get left off, because nothing in
-Play's picker is called that. Messages between a coach and a minor are the most
+Play's picker is called that. Messages between a coach and a player are the most
 sensitive thing this app holds, and an undeclared data type Play finds the app
 transmitting is a policy violation on its own.
 
@@ -328,11 +328,11 @@ where noted. Nothing is used for analytics, advertising, personalisation or frau
 
 | Play category | Play data type | What it is here |
 |---|---|---|
-| Personal info | Name | The athlete's and guardian's names the coach types in; a chosen display name |
+| Personal info | Name | The athlete's name the coach types in; a chosen display name |
 | Personal info | Email address | The login, and the address the invitation is sent to. Also Account management |
 | Personal info | User IDs | The Firebase Auth uid every record is keyed on. Also Account management |
-| Personal info | Other info | The athlete's age, an optional number the coach types in |
-| Messages | Other in-app messages | **The coach/parent and coach/athlete conversations.** This is the row that goes missing |
+| Personal info | Other info | The athlete's age, only on records invited before the Roster stopped asking for it |
+| Messages | Other in-app messages | **The coach/athlete conversations.** This is the row that goes missing |
 | Health and fitness | Fitness info | Minutes trained and workout blocks finished |
 | App activity | App interactions | The streak: the day the app was last opened, and which sessions were finished |
 | App activity | Other user-generated content | Answers typed into training worksheets; the Match Tracker's saved count and ball fingerprint |
@@ -345,9 +345,10 @@ Then the section-level questions:
 | Do you provide a way for users to request deletion? | **Yes** |
 | Deletion URL | `PRIVACY_POLICY_URL` (your own page, never committed) — the "The Geneva Tennis app" section names the in-app path and a web route that works without the app installed. Play requires the web route; it did not exist before 22 September 2026 |
 
-Answer **no** to location, financial info, contacts, photos and videos, audio files
-(the Match Tracker hears audio and saves none of it, only a count and a numeric
-fingerprint, which are declared above as user-generated content), files, calendar
+Answer **no** to location, financial info, contacts, photos and videos (the Match
+Tracker's camera is analysed on the phone and none of it is saved, only a count and a
+numeric fingerprint, which are declared above as user-generated content), audio files
+(the app uses no microphone), files, calendar
 (Play's "Calendar events" means the phone's calendar, which the app never reads), web
 browsing, app info and performance, and device IDs.
 

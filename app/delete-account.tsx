@@ -10,9 +10,9 @@ import { useRouter } from 'expo-router';
 import { EmailAuthProvider, deleteUser, reauthenticateWithCredential } from 'firebase/auth';
 import { auth } from '../src/firebase';
 import { useSession, useNames } from '../src/session';
-import { deletePrefs, isAdult, setConsent } from '../src/data';
+import { deletePrefs } from '../src/data';
 import { Banner, Body, Button, Card, CardTitle, KeyboardForm } from '../src/ui';
-import { color, radius, semantic } from '../src/theme';
+import { color, radius, semantic, squircle } from '../src/theme';
 
 /**
  * App Store Review Guideline 5.1.1(v): an app that lets people create an account must
@@ -21,14 +21,14 @@ import { color, radius, semantic } from '../src/theme';
  * deletion policy asks for the same thing.
  *
  * What it deliberately does NOT do is pretend to erase everything. Messages are
- * permanent by design: they are the record a guardian is promised, and the rules refuse
+ * permanent by design: they are the record both sides rely on, and the rules refuse
  * to delete one for the coach as firmly as for anyone else. The player record is the
  * coach's document. Saying so here is better than a "delete everything" button that
  * quietly cannot.
  */
 export default function DeleteAccount() {
   const router = useRouter();
-  const { user, role, athlete } = useSession();
+  const { user, role } = useSession();
   const names = useNames();
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
@@ -63,13 +63,6 @@ export default function DeleteAccount() {
       // instead of failing at the end of a flow the user has already confirmed.
       await reauthenticateWithCredential(u, EmailAuthProvider.credential(u.email, password));
 
-      // A guardian's account IS the monitoring. Deleting it while consent stands would
-      // leave a minor messaging the coach with nobody reading — the one thing this
-      // app promises cannot happen. Revoking is a write only the guardian may make, so
-      // it has to happen before she stops existing, and a failure here has to stop the
-      // deletion rather than be swallowed.
-      if (role === 'parent' && athlete) await setConsent(athlete.id, false);
-
       await deletePrefs(u.uid);
       await deleteUser(u);
       // The auth listener routes to sign-in on its own; this just avoids a frame of the
@@ -85,7 +78,7 @@ export default function DeleteAccount() {
             : code === 'auth/network-request-failed'
               ? 'No connection. Check your signal and try again.'
               : // The password errors above all happen before anything is written. This
-                // one can land after consent has already been revoked, so it must not
+                // one can land after the settings are already deleted, so it must not
                 // promise that nothing changed.
                 'Could not finish deleting the account. Your login is still there. Try again, or ask ' + names.coach + '.'
       );
@@ -106,9 +99,6 @@ export default function DeleteAccount() {
           <CardTitle>What is deleted</CardTitle>
           <Body>
             Your login and your notification settings.
-            {role === 'parent'
-              ? ` Training consent for ${names.player.split(' ')[0]} is switched off first, so their thread locks rather than carrying on with nobody reading it.`
-              : ''}
           </Body>
         </Card>
 
@@ -116,12 +106,10 @@ export default function DeleteAccount() {
           <CardTitle>What stays</CardTitle>
           <Body>
             Messages already sent stay where they are. Nobody can delete one, not you and
-            not {names.coach}.{' '}
-            {isAdult(athlete)
-              ? 'A conversation is only a record if neither side can edit it afterwards.'
-              : 'A conversation a guardian was promised they could read is worth nothing if either side can edit it afterwards.'}
+            not {names.coach}. A conversation is only a record if neither side can edit it
+            afterwards.
             {'\n\n'}
-            {role === 'parent' ? `${names.player.split(' ')[0]}’s player record` : 'Your player record'} stays
+            Your player record stays
             on the team roster. It is the coach’s document, and nothing in the app deletes it.
           </Body>
         </Card>
@@ -164,9 +152,9 @@ const s = StyleSheet.create({
   page: { flex: 1, backgroundColor: semantic.surfacePage },
   pad: { padding: 16, paddingBottom: 32 },
   label: {
-    fontSize: 11,
-    fontWeight: '800',
-    letterSpacing: 1.4,
+    fontSize: 12,
+    fontWeight: '600',
+    letterSpacing: 0.6,
     textTransform: 'uppercase',
     color: color.textFaint,
     marginBottom: 6,
@@ -177,6 +165,7 @@ const s = StyleSheet.create({
     borderWidth: 1,
     borderColor: semantic.borderStrong,
     borderRadius: radius.input,
+    ...squircle,
     color: color.chalk,
     fontSize: 16,
     minHeight: 48,

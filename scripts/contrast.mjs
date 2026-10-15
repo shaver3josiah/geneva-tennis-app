@@ -684,7 +684,11 @@ let decorative = 0;
  * these source rows are counted and not measured.
  */
 const ANIMATED_FILL = (r) =>
-  r.file === 'app/(tabs)/calendar.tsx' && (/isSelected/.test(r.state ?? '') || r.key === 's.gridChip');
+  (r.file === 'app/(tabs)/calendar.tsx' && (/isSelected/.test(r.state ?? '') || r.key === 's.gridChip')) ||
+  // Segmented (src/ui.tsx) paints its selected fill as one thumb that slides under the
+  // options: a sibling, which JSX ancestry cannot see. Its real pair, night on gold, is
+  // measured with the runtime-selected rows below.
+  (r.file === 'src/ui.tsx' && r.key === 's.segLabel' && /\bon\b/.test(r.state ?? ''));
 let animatedSkipped = 0;
 
 /** Two conditions that can never both hold ("pressed && !on" against "on") are not a pairing. */
@@ -1036,6 +1040,10 @@ addDyn('Switch', 'knob on the gold track', 'color.night', 'color.gold', 'semanti
   'ui', null, null, 'src/ui.tsx s.knob', 'tone: gold');
 addDyn('Switch', 'knob on the blue track', 'color.night', 'color.courtBlue', 'semantic.surfaceCard',
   'ui', null, null, 'src/ui.tsx s.knob', 'tone: blue');
+addDyn('Segmented', 'selected label on the sliding thumb', 'color.night', 'color.gold', 'semantic.surfaceInput',
+  'text', 13, '600', 'src/ui.tsx s.segLabelOn over s.segThumb', null);
+addDyn('Segmented', 'unselected label', 'color.textDim', 'semantic.surfaceInput', 'semantic.surfaceInput',
+  'text', 13, '600', 'src/ui.tsx s.segLabel', null);
 addDyn('Switch', 'off track outline', 'color.textDim', 'rgba(255,255,255,0.14)', 'semantic.surfaceCard',
   'ui', null, null, 'src/ui.tsx s.track when off', 'the fill alone is 1.42, so the outline is the boundary');
 
@@ -1048,7 +1056,7 @@ const BANNERS = [
   ['danger', guard("rgba(255,90,90,0.10)", 'Banner danger bg'), 'color.danger'],
 ];
 for (const [tone, bg, fg] of BANNERS) {
-  addDyn('Banner tones', `${tone} - title`, fg, bg, 'semantic.surfacePage', 'text', 13, '800', 'src/ui.tsx s.bannerTitle', null);
+  addDyn('Banner tones', `${tone} - title`, fg, bg, 'semantic.surfacePage', 'text', 13.5, '700', 'src/ui.tsx s.bannerTitle', null);
   addDyn('Banner tones', `${tone} - icon glyph`, fg, bg, 'semantic.surfacePage', 'text', 15, '400', 'src/ui.tsx s.bannerIcon', null);
   addDyn('Banner tones', `${tone} - body`, 'color.textBody', bg, 'semantic.surfacePage', 'text', 13, '400', 'src/ui.tsx s.bannerBody', null);
   addDyn('Banner tones', `${tone} - border`, BANNER_LINE[tone], bg, 'semantic.surfacePage', 'ui', null, null, 'src/ui.tsx s.banner borderColor', null);
@@ -1061,7 +1069,7 @@ const TAGS = [
   ['muted', 'rgba(255,255,255,0.06)', 'color.textDim', 'color.chalk2'],
 ];
 for (const [tone, bg, fg, line] of TAGS) {
-  addDyn('Tag tones', `${tone} - label`, fg, bg, 'semantic.surfaceCard', 'text', 10.5, '700', 'src/ui.tsx Tag', null);
+  addDyn('Tag tones', `${tone} - label`, fg, bg, 'semantic.surfaceCard', 'text', 11, '700', 'src/ui.tsx Tag', null);
   addDyn('Tag tones', `${tone} - border`, line, bg, 'semantic.surfaceCard', 'ui', null, null, 'src/ui.tsx s.tag borderColor', null);
 }
 

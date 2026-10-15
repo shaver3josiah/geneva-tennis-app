@@ -24,6 +24,9 @@
       "permissions": [
         "android.permission.CAMERA"
       ],
+      "blockedPermissions": [
+        "android.permission.RECORD_AUDIO"
+      ],
       "adaptiveIcon": {
         "backgroundColor": "#0B0B0D",
         "foregroundImage": "./assets/android-icon-foreground.png",
@@ -45,14 +48,6 @@
           "image": "./assets/splash-icon.png",
           "backgroundColor": "#0B0B0D",
           "imageWidth": 180
-        }
-      ],
-      [
-        "expo-audio",
-        {
-          "microphonePermission": "Match Tracker can listen for the pop of the racket to time each shot. No audio is recorded or uploaded.",
-          "recordAudioAndroid": true,
-          "enableBackgroundPlayback": false
         }
       ],
       [

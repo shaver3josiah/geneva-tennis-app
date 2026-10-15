@@ -544,6 +544,74 @@ describe('a coached session is one shared document', () => {
   });
 });
 
+describe('team events: practices and fixtures', () => {
+  // What scheduleTeam in src/data.ts writes: no athleteId, athleteIds or memberUids.
+  const team = (extra = {}) => ({
+    audience: 'team',
+    type: 'skills',
+    types: ['skills', 'team'],
+    name: 'Team practice',
+    location: 'Geneva College tennis courts',
+    startsAt: new Date(),
+    timeLabel: '3:30 PM',
+    durationMin: 120,
+    kind: 'coached',
+    ...extra,
+  });
+
+  async function withTeamEvent() {
+    await seed();
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      const db = ctx.firestore();
+      // The player is on the roster: the app writes this at first sign-in (ensureMember).
+      await setDoc(doc(db, 'members', PLAYER), { athleteId: ATHLETE, joinedAt: new Date() });
+      await setDoc(doc(db, 'events', 'team1'), team());
+    });
+  }
+
+  test('a roster member reads a team event that names no athlete', async () => {
+    await withTeamEvent();
+    await assertSucceeds(getDoc(doc(as(PLAYER), 'events', 'team1')));
+  });
+
+  test('a signed-in account that is not on the roster cannot', async () => {
+    await withTeamEvent();
+    await assertFails(getDoc(doc(as(STRANGER), 'events', 'team1')));
+    await assertFails(getDoc(doc(env.unauthenticatedContext().firestore(), 'events', 'team1')));
+  });
+
+  test("a player's audience == 'team' list query succeeds; rules still never filter", async () => {
+    await withTeamEvent();
+    const snap = await assertSucceeds(
+      getDocs(query(collection(as(PLAYER), 'events'), where('audience', '==', 'team')))
+    );
+    assert.equal(snap.size, 1);
+    await assertFails(getDocs(collection(as(PLAYER), 'events')));
+    await assertFails(getDocs(query(collection(as(STRANGER), 'events'), where('audience', '==', 'team'))));
+  });
+
+  test('a player cannot create, edit or delete a team event', async () => {
+    await withTeamEvent();
+    await assertFails(setDoc(doc(as(PLAYER), 'events', 'team2'), team()));
+    await assertFails(updateDoc(doc(as(PLAYER), 'events', 'team1'), { canceled: true }));
+    await assertFails(deleteDoc(doc(as(PLAYER), 'events', 'team1')));
+  });
+
+  test('the coach can, a whole plan in one batch, and audience may only say team', async () => {
+    await withTeamEvent();
+    const coach = as(COACH);
+    const batch = writeBatch(coach);
+    for (let i = 0; i < 32; i++) batch.set(doc(coach, 'events', `plan${i}`), team({ seriesId: 's1' }));
+    await assertSucceeds(batch.commit());
+    await assertSucceeds(updateDoc(doc(as(COACH), 'events', 'team1'), { canceled: true }));
+    await assertSucceeds(
+      setDoc(doc(as(COACH), 'events', 'fixture'), team({ type: 'team', types: ['team'], fixtureId: 'f1' }))
+    );
+    await assertFails(setDoc(doc(as(COACH), 'events', 'bad'), team({ audience: 'everyone' })));
+    await assertFails(setDoc(doc(as(COACH), 'events', 'bad'), team({ types: ['dunking'] })));
+  });
+});
+
 describe('the Locker', () => {
   test('only the coach publishes, and the html has a size ceiling', async () => {
     await seed();

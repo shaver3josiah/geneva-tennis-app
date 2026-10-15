@@ -8,7 +8,7 @@ import { deleteMatch } from '../matches';
 import { emailWithFile, shareCsv, shareXlsx, statsEmail, xlsxFile, type EmailOutcome } from '../exporter';
 import type { Match, TeamSettings } from '../types';
 import { Body, Button, Card, CardTitle, Empty, Eyebrow, GhostButton } from '../ui';
-import { color, radius, semantic, type IconName } from '../theme';
+import { color, radius, semantic, type IconName, squircle } from '../theme';
 
 const EMAIL_SAID: Record<EmailOutcome, string | null> = {
   sent: 'Sent.',
@@ -257,6 +257,7 @@ const s = StyleSheet.create({
     borderWidth: 1,
     borderColor: semantic.borderStrong,
     borderRadius: radius.card,
+    ...squircle,
     padding: 12,
     marginBottom: 8,
     minHeight: 64,
@@ -265,6 +266,7 @@ const s = StyleSheet.create({
     width: 44,
     height: 44,
     borderRadius: radius.chip,
+    ...squircle,
     backgroundColor: color.goldTint,
     borderWidth: 1,
     borderColor: color.oldGold,
@@ -280,6 +282,7 @@ const s = StyleSheet.create({
     marginTop: 10,
     padding: 12,
     borderRadius: radius.card,
+    ...squircle,
     borderWidth: 1,
     borderColor: 'rgba(70,214,140,0.45)',
     backgroundColor: 'rgba(70,214,140,0.08)',

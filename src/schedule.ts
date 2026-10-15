@@ -11,6 +11,9 @@
 
 import type { SessionType } from './theme';
 
+/** Where practice and home matches are, unless the coach types otherwise. */
+export const HOME_COURTS = 'Geneva College tennis courts';
+
 /**
  * The dates a repeat writes, starting at `start` and stepping `everyWeeks` weeks,
  * `occurrences` times.
@@ -30,6 +33,31 @@ export function projectDates(start: Date, occurrences: number, everyWeeks: numbe
     const d = new Date(start);
     d.setDate(d.getDate() + i * step * 7);
     out.push(d);
+  }
+  return out;
+}
+
+/** The next `weekday` (0 is Sunday) strictly after `from`, at midnight. On a Monday the
+ *  coming Monday is next week's: a plan made today starts with a full week ahead. */
+export function comingWeekday(weekday: number, from = new Date()): Date {
+  const d = new Date(from.getFullYear(), from.getMonth(), from.getDate());
+  d.setDate(d.getDate() + ((weekday - d.getDay() + 7) % 7 || 7));
+  return d;
+}
+
+/**
+ * A practice plan: every date in `weeks` whole weeks from `first` that falls on one of
+ * `weekdays` (0 is Sunday), at `first`'s wall-clock time. Starting on a Wednesday with
+ * Mon-Thu still writes weeks x 4 dates; the window simply ends on the Tuesday. setDate
+ * for the same daylight-saving reason as projectDates.
+ */
+export function planDates(first: Date, weekdays: number[], weeks: number): Date[] {
+  const out: Date[] = [];
+  const days = Math.max(1, Math.floor(weeks) || 1) * 7;
+  for (let i = 0; i < days; i++) {
+    const d = new Date(first);
+    d.setDate(d.getDate() + i);
+    if (weekdays.includes(d.getDay())) out.push(d);
   }
   return out;
 }
@@ -98,6 +126,22 @@ export function demo(): string {
   if (!clockLabel(new Date(2026, 8, 15, 16, 0), 'skills')) {
     throw new Error('a skills session must carry a clock label');
   }
+
+  // The coming weekday is strictly after today, and lands on the right day.
+  eq(ymd(comingWeekday(1, new Date(2026, 9, 2, 14))), '2026-10-05', 'Friday to the coming Monday');
+  eq(ymd(comingWeekday(6, new Date(2026, 9, 2))), '2026-10-03', 'Friday to the coming Saturday');
+  eq(ymd(comingWeekday(1, new Date(2026, 9, 5))), '2026-10-12', 'a Monday looks to next Monday');
+
+  // A practice plan: Mon-Thu for 3 weeks is 12 dates, all at the start's wall clock.
+  const plan = planDates(new Date(2026, 9, 5, 15, 30), [1, 2, 3, 4], 3);
+  eq(plan.length, 12, 'Mon-Thu for 3 weeks writes 12 practices');
+  eq(ymd(plan[0]) + ' ' + ymd(plan[11]), '2026-10-05 2026-10-22', 'the plan runs Monday to the third Thursday');
+  eq(plan.every((d) => d.getDay() >= 1 && d.getDay() <= 4), true, 'only the chosen weekdays');
+  // Starting mid-week still writes whole weeks' worth, and crosses DST on the wall clock.
+  const mid = planDates(new Date(2026, 9, 28, 15, 30), [1, 2, 3, 4], 1);
+  eq(mid.map(ymd).join(' '), '2026-10-28 2026-10-29 2026-11-02 2026-11-03', 'a Wednesday start wraps into next week');
+  eq(mid.every((d) => d.getHours() === 15 && d.getMinutes() === 30), true, 'the plan keeps 3:30 across DST');
+  eq(planDates(new Date(2026, 9, 5), [], 8).length, 0, 'no weekdays, no practices');
 
   return 'schedule.ts: all checks passed';
 }

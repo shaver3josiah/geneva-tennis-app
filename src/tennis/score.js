@@ -251,6 +251,33 @@ export class MatchScore {
     return this._apply(winner);
   }
 
+  /** A copy of the score without its history: what the reconciler branches on. */
+  clone() {
+    const m = Object.create(MatchScore.prototype);
+    m.format = this.format;
+    m.firstServer = this.firstServer;
+    m._near0 = this._near0;
+    m._h = [];
+    m._sets = this._sets.map((s) => [s[0], s[1]]);
+    m._pts = [this._pts[0], this._pts[1]];
+    m._won = [this._won[0], this._won[1]];
+    m._gs = this._gs;
+    m._tb = this._tb;
+    m._mtbSet = this._mtbSet;
+    m._games = this._games;
+    m._near = this._near;
+    m._winner = this._winner;
+    return m;
+  }
+
+  /** Two scores with the same key play out identically from here on, whatever led to them. */
+  key() {
+    return (
+      this._sets.join(';') + '|' + this._pts.join(',') + '|' + this._won.join(',') + '|' +
+      this._gs + this._tb + (this._mtbSet ? 1 : 0) + this._near + (this._winner === null ? '-' : this._winner)
+    );
+  }
+
   undo() {
     if (!this._h.length) return;
     const keep = this._h.slice(0, -1);

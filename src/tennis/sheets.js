@@ -10,7 +10,7 @@ import { computeStats, fmtRatio, gameGroups } from './stats.js';
 const _sh_POINT_HEADER = ['#', 'Set', 'Game', 'Score', 'Server', 'Side', '1st In', 'Serve #', 'Serve mph', 'Placement', 'Rally', 'Outcome', 'Won by', 'Ended by', 'Wing', 'Final shot', 'Pressure', 'Break pt', 'Net', 'Secs', 'Source', 'Note'];
 const _sh_SHOT_HEADER = ['Point', 'Shot', 'Player', 'Type', 'Wing', 'Speed mph', 'Spin rpm', 'Swing mph', 'Depth', 'Direction', 'Bounce x m', 'Bounce y m', 'Net clear m', 'Knee min\u00b0', 'Stance', 'Hip-shoulder\u00b0', 'Split step'];
 
-const _sh_OUTCOME = { ace: 'Ace', df: 'Double fault', serviceWinner: 'Service winner', winner: 'Winner', ue: 'Unforced error', fe: 'Forced error' };
+const _sh_OUTCOME = { ace: 'Ace', df: 'Double fault', serviceWinner: 'Service winner', winner: 'Winner', ue: 'Unforced error', fe: 'Forced error', unseen: 'Not seen' };
 const _sh_KIND = { serve: 'Serve', return: 'Return', ground: 'Groundstroke', volley: 'Volley', overhead: 'Overhead', drop: 'Drop shot', lob: 'Lob' };
 const _sh_WING = { FH: 'Forehand', BH: 'Backhand' };
 const _sh_DEPTH = { deep: 'Deep', mid: 'Mid', short: 'Short', out: 'Out', net: 'Net' };
