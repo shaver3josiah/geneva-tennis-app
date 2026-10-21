@@ -1,0 +1,871 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Geneva Tennis Architecture</title>
+<meta name="description" content="Solutions architecture for the Geneva Tennis team app, written for an engineer in training.">
+<style>
+:root{
+  --bg:#FBF7EE;--surface:#FFFFFF;--surface2:#F3EBDA;--ink:#232323;--muted:#5E5A52;
+  --line:#D9CDB4;--gold:#9A7414;--gold-fill:#C99A2C;--gold-soft:#F3E8CC;--blue:#1F5C99;
+  --blue-soft:#DCE8F5;--green:#256B3A;--green-soft:#DDF0E2;--red:#9B2C2C;--red-soft:#F8E1E1;
+  --yellow:#6B6A00;--yellow-soft:#F1F5C8;--code:#F1EADB;
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
+  --bg:#0B0B0D;--surface:#151518;--surface2:#1D1D22;--ink:#ECE8DF;--muted:#A9A6B3;
+  --line:#34343C;--gold:#DAAF48;--gold-fill:#C99A2C;--gold-soft:#2A2314;--blue:#8DB8E8;
+  --blue-soft:#14212F;--green:#86CF9B;--green-soft:#142319;--red:#EE9A9A;--red-soft:#2C1515;
+  --yellow:#DDF54A;--yellow-soft:#22240F;--code:#1D1D22;
+}}
+:root[data-theme="dark"]{
+  --bg:#0B0B0D;--surface:#151518;--surface2:#1D1D22;--ink:#ECE8DF;--muted:#A9A6B3;
+  --line:#34343C;--gold:#DAAF48;--gold-fill:#C99A2C;--gold-soft:#2A2314;--blue:#8DB8E8;
+  --blue-soft:#14212F;--green:#86CF9B;--green-soft:#142319;--red:#EE9A9A;--red-soft:#2C1515;
+  --yellow:#DDF54A;--yellow-soft:#22240F;--code:#1D1D22;
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+.wrap{max-width:1080px;margin:0 auto;padding:32px 16px 96px}
+header.hero{border-bottom:3px solid var(--gold-fill);padding-bottom:24px;margin-bottom:24px}
+.eyebrow{font-size:12px;letter-spacing:.6px;text-transform:uppercase;color:var(--gold);font-weight:700}
+h1{font-size:clamp(28px,5vw,44px);line-height:1.1;letter-spacing:-.5px;margin:6px 0 12px}
+h2{font-size:26px;letter-spacing:-.2px;margin:56px 0 8px;padding-top:8px;border-top:1px solid var(--line)}
+h2 .num{color:var(--gold);margin-right:10px}
+h3{font-size:19px;margin:28px 0 6px}
+h4{font-size:16px;margin:18px 0 4px}
+p{margin:8px 0 12px}
+.lede{font-size:18px;color:var(--muted);max-width:760px}
+a{color:var(--blue)}
+code,kbd{font:13.5px/1.4 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;background:var(--code);padding:1px 5px;border-radius:4px;word-break:break-word}
+pre{background:var(--code);padding:14px;border-radius:8px;overflow-x:auto;font:13px/1.5 ui-monospace,Menlo,Consolas,monospace;border:1px solid var(--line)}
+table{border-collapse:collapse;width:100%;margin:12px 0 20px;font-size:14.5px}
+.tbl{overflow-x:auto;-webkit-overflow-scrolling:touch}
+th,td{border:1px solid var(--line);padding:8px 10px;text-align:left;vertical-align:top}
+th{background:var(--surface2);font-weight:700}
+tbody tr:nth-child(even) td{background:color-mix(in srgb,var(--surface2) 40%,transparent)}
+.grid{display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));margin:14px 0}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:14px 16px}
+.card h4{margin-top:0}
+.card p{margin:4px 0;font-size:14.5px}
+.eit{background:var(--gold-soft);border-left:4px solid var(--gold-fill);border-radius:6px;padding:12px 16px;margin:16px 0}
+.eit b.tag{display:block;font-size:12px;letter-spacing:.6px;text-transform:uppercase;color:var(--gold);margin-bottom:2px}
+.warn{background:var(--red-soft);border-left:4px solid var(--red);border-radius:6px;padding:12px 16px;margin:16px 0}
+.warn b.tag{display:block;font-size:12px;letter-spacing:.6px;text-transform:uppercase;color:var(--red);margin-bottom:2px}
+.ok{background:var(--green-soft);border-left:4px solid var(--green);border-radius:6px;padding:12px 16px;margin:16px 0}
+.ok b.tag{display:block;font-size:12px;letter-spacing:.6px;text-transform:uppercase;color:var(--green);margin-bottom:2px}
+nav.toc{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:14px 18px;margin:20px 0}
+nav.toc ol{columns:2 260px;margin:6px 0;padding-left:22px}
+nav.toc li{margin:2px 0;break-inside:avoid}
+.pill{display:inline-block;font-size:12px;font-weight:700;border-radius:999px;padding:1px 9px;border:1px solid currentColor}
+.p-app{color:var(--gold)}.p-cloud{color:var(--blue)}.p-dev{color:var(--green)}.p-ext{color:var(--red)}
+figure{margin:18px 0;background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:12px}
+figure svg{width:100%;height:auto;display:block}
+figcaption{font-size:13.5px;color:var(--muted);margin-top:8px}
+svg text{font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;fill:var(--ink)}
+svg .muted{fill:var(--muted)}
+svg .bx{fill:var(--surface2);stroke:var(--line);stroke-width:1.5}
+svg .bx-app{fill:var(--gold-soft);stroke:var(--gold-fill);stroke-width:1.5}
+svg .bx-cloud{fill:var(--blue-soft);stroke:var(--blue);stroke-width:1.5}
+svg .bx-dev{fill:var(--green-soft);stroke:var(--green);stroke-width:1.5}
+svg .bx-ext{fill:var(--red-soft);stroke:var(--red);stroke-width:1.5}
+svg .bx-y{fill:var(--yellow-soft);stroke:var(--yellow);stroke-width:1.5}
+svg .ar{stroke:var(--muted);stroke-width:1.6;fill:none;marker-end:url(#ah)}
+svg .ar-g{stroke:var(--gold-fill);stroke-width:2;fill:none;marker-end:url(#ahg)}
+svg .dash{stroke-dasharray:5 4}
+svg .zone{fill:none;stroke:var(--line);stroke-width:1.5;stroke-dasharray:6 5}
+.legend{display:flex;flex-wrap:wrap;gap:10px;font-size:13px;margin:6px 0}
+.theme-btn{float:right;background:var(--surface);color:var(--ink);border:1px solid var(--line);border-radius:999px;padding:6px 14px;font:inherit;font-size:13px;cursor:pointer}
+ul.tight li{margin:3px 0}
+.kv{display:grid;grid-template-columns:max-content 1fr;gap:4px 14px;font-size:14.5px}
+.kv dt{font-weight:700}
+.kv dd{margin:0}
+footer{margin-top:64px;color:var(--muted);font-size:13px;border-top:1px solid var(--line);padding-top:16px}
+@media (max-width:600px){h2{font-size:22px}.lede{font-size:16px}th,td{padding:6px}}
+@media print{.theme-btn{display:none}body{background:#fff;color:#000}h2{break-before:page}}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#8A8678"/></marker>
+    <marker id="ahg" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#C99A2C"/></marker>
+  </defs>
+</svg>
+
+<header class="hero">
+  <button class="theme-btn" id="themeBtn" type="button">Toggle theme</button>
+  <div class="eyebrow">Solutions architecture &middot; October 2026</div>
+  <h1>Geneva Tennis, from the fence camera to the coach's spreadsheet</h1>
+  <p class="lede">A complete map of the Geneva College tennis team app: every component, where it runs, what it trusts, how data moves, how it is tested, and how it ships. Written so an engineer in training can follow it without a software background, using structural engineering analogies where they help.</p>
+  <div class="legend">
+    <span class="pill p-app">On the phone</span>
+    <span class="pill p-cloud">Google cloud (Firebase)</span>
+    <span class="pill p-dev">Build and test (GitHub, dev machine)</span>
+    <span class="pill p-ext">Third party or coach-owned</span>
+  </div>
+</header>
+
+<nav class="toc" aria-label="Contents">
+  <b>Contents</b>
+  <ol>
+    <li><a href="#read">How to read this document</a></li>
+    <li><a href="#glance">The system at a glance</a></li>
+    <li><a href="#glossary">Glossary for engineers</a></li>
+    <li><a href="#principles">Design criteria (the governing code)</a></li>
+    <li><a href="#client">The client app</a></li>
+    <li><a href="#backend">The backend: Firebase</a></li>
+    <li><a href="#identity">Identity, roles and joining the team</a></li>
+    <li><a href="#data">Data model</a></li>
+    <li><a href="#security">Security model</a></li>
+    <li><a href="#flows">Load paths: the key data flows</a></li>
+    <li><a href="#tracker">The match tracker subsystem</a></li>
+    <li><a href="#scoring">From pixels to a score</a></li>
+    <li><a href="#sync">Reliability and sync guarantees</a></li>
+    <li><a href="#integrations">External integrations</a></li>
+    <li><a href="#local">On-device services</a></li>
+    <li><a href="#design">Design system</a></li>
+    <li><a href="#quality">Testing and quality gates</a></li>
+    <li><a href="#release">Build and release pipeline</a></li>
+    <li><a href="#config">Configuration and secrets</a></li>
+    <li><a href="#limits">Capacity limits and hard caps</a></li>
+    <li><a href="#risks">Known limits, risks and recommendations</a></li>
+    <li><a href="#repo">Repository map</a></li>
+    <li><a href="#runbook">Runbook: everyday commands</a></li>
+  </ol>
+</nav>
+
+<!-- 1 -->
+<h2 id="read"><span class="num">1</span>How to read this document</h2>
+<p>Each section starts with what the piece is for, then how it works, then the numbers that bound it. Gold boxes translate software ideas into structural terms. Red boxes are risks. Green boxes are guarantees the system actually enforces.</p>
+<div class="eit"><b class="tag">EIT translation</b>Think of the app as a building. <b>Firebase</b> is the foundation and the soil report rolled into one: Google owns it and we design to its capacities. The <b>security rules</b> are the building code, checked by an inspector (Google's servers) on every single load, no matter who built the framing. The <b>app on the phone</b> is the superstructure: it can be any shape, but it cannot change the code. The <b>tests</b> are the load tests, and <b>CI</b> is the inspection that must pass before anything is occupied.</div>
+<p><b>Scope.</b> This covers everything in the <code>geneva-tennis-app</code> repository: the Expo app (iOS, Android, web), the Firebase backend and its rules, the in-browser match tracker, the shared tennis library, the Google Sheets connector, all scripts, and all six GitHub Actions workflows.</p>
+<p><b>Assumptions stated.</b> Facts here come from the source and the repo's own docs (<code>README.md</code>, <code>PRODUCT.md</code>, <code>docs/*.md</code>). Accuracy figures are the repo's own bench results, not independent measurements. Nothing about the live Firebase project beyond what the docs record was inspected.</p>
+
+<!-- 2 -->
+<h2 id="glance"><span class="num">2</span>The system at a glance</h2>
+<p>One JavaScript codebase becomes three apps (iPhone, Android, browser). All of them talk directly to one Firebase project. There is no server of our own. The match tracker is a self-contained web page that runs inside the app and does all the computer vision on the phone.</p>
+
+<figure>
+<svg viewBox="0 0 1000 560" role="img" aria-labelledby="ctxT">
+<title id="ctxT">System context diagram</title>
+<rect x="10" y="10" width="420" height="540" rx="12" class="zone"/>
+<text x="24" y="34" font-size="13" font-weight="700" class="muted">THE PHONE (iOS / Android / browser)</text>
+<rect x="30" y="50" width="380" height="150" rx="10" class="bx-app"/>
+<text x="46" y="74" font-size="15" font-weight="700">Expo app (React Native 0.86, Expo SDK 57)</text>
+<text x="46" y="96" font-size="13">Screens: Messages, Calendar, Matches,</text>
+<text x="46" y="114" font-size="13">Workouts (coach), Locker, You</text>
+<text x="46" y="136" font-size="13">src/data.ts, src/matches.ts: every Firestore call</text>
+<text x="46" y="154" font-size="13">src/session.tsx: who you are, your role</text>
+<text x="46" y="176" font-size="13">src/match/sync.ts: never lose a charted point</text>
+<rect x="30" y="230" width="380" height="150" rx="10" class="bx-y"/>
+<text x="46" y="254" font-size="15" font-weight="700">Match tracker page (WebView)</text>
+<text x="46" y="276" font-size="13">Camera, ball detection, 3-D flight fit</text>
+<text x="46" y="294" font-size="13">MediaPipe pose for both players</text>
+<text x="46" y="312" font-size="13">Umpire + reconciler decide the score</text>
+<text x="46" y="330" font-size="13">Stats, trends, xlsx built on the phone</text>
+<text x="46" y="352" font-size="13" class="muted">Same page also runs standalone in a browser</text>
+<path d="M220 200 V230" class="ar-g"/>
+<path d="M200 230 V200" class="ar-g"/>
+<text x="232" y="220" font-size="12" class="muted">gt:* messages</text>
+<rect x="30" y="410" width="180" height="120" rx="10" class="bx"/>
+<text x="44" y="434" font-size="14" font-weight="700">Device storage</text>
+<text x="44" y="456" font-size="12.5">AsyncStorage: login,</text>
+<text x="44" y="474" font-size="12.5">unsynced points</text>
+<text x="44" y="492" font-size="12.5">localStorage (tracker</text>
+<text x="44" y="510" font-size="12.5">in a plain browser)</text>
+<rect x="230" y="410" width="180" height="120" rx="10" class="bx"/>
+<text x="244" y="434" font-size="14" font-weight="700">OS services</text>
+<text x="244" y="456" font-size="12.5">Camera, local reminders,</text>
+<text x="244" y="474" font-size="12.5">share sheet, mail composer,</text>
+<text x="244" y="492" font-size="12.5">haptics, keep-awake,</text>
+<text x="244" y="510" font-size="12.5">screen orientation</text>
+<rect x="520" y="10" width="470" height="250" rx="12" class="zone"/>
+<text x="534" y="34" font-size="13" font-weight="700" class="muted">GOOGLE CLOUD</text>
+<rect x="540" y="50" width="200" height="130" rx="10" class="bx-cloud"/>
+<text x="556" y="74" font-size="15" font-weight="700">Firebase Auth</text>
+<text x="556" y="96" font-size="13">Email + password</text>
+<text x="556" y="114" font-size="13">Email verification</text>
+<text x="556" y="132" font-size="13">Issues ID tokens that</text>
+<text x="556" y="150" font-size="13">the rules check</text>
+<rect x="760" y="50" width="210" height="190" rx="10" class="bx-cloud"/>
+<text x="776" y="74" font-size="15" font-weight="700">Cloud Firestore</text>
+<text x="776" y="96" font-size="13">Document database (nam5)</text>
+<text x="776" y="114" font-size="13">Realtime listeners</text>
+<text x="776" y="140" font-size="13" font-weight="700">Security Rules</text>
+<text x="776" y="158" font-size="13">firestore.rules, 600 lines</text>
+<text x="776" y="176" font-size="13">checked on every read</text>
+<text x="776" y="194" font-size="13">and write, server side</text>
+<rect x="520" y="290" width="470" height="120" rx="12" class="bx-ext"/>
+<text x="536" y="316" font-size="15" font-weight="700">Coach's Google account</text>
+<text x="536" y="338" font-size="13">Apps Script web app (sheets-connector/Code.gs)</text>
+<text x="536" y="356" font-size="13">Creates one Google Sheet per match, upserts points</text>
+<text x="536" y="374" font-size="13">Token-protected; runs as the coach</text>
+<rect x="520" y="430" width="220" height="100" rx="12" class="bx-ext"/>
+<text x="536" y="456" font-size="14" font-weight="700">CDNs (tracker only)</text>
+<text x="536" y="476" font-size="12.5">jsDelivr: MediaPipe runtime</text>
+<text x="536" y="494" font-size="12.5">googleapis: pose models,</text>
+<text x="536" y="512" font-size="12.5">fonts</text>
+<rect x="760" y="430" width="230" height="100" rx="12" class="bx-dev"/>
+<text x="776" y="456" font-size="14" font-weight="700">GitHub Actions</text>
+<text x="776" y="476" font-size="12.5">CI, Android APK,</text>
+<text x="776" y="494" font-size="12.5">iOS TestFlight, store</text>
+<text x="776" y="512" font-size="12.5">metadata, cert hygiene</text>
+<path d="M410 100 H540" class="ar"/>
+<text x="440" y="92" font-size="12" class="muted">sign in</text>
+<path d="M410 160 C 470 160, 480 215, 540 215 H760" class="ar"/>
+<text x="560" y="207" font-size="12" class="muted">read / write / listen</text>
+<path d="M410 300 C 470 300, 470 340, 520 340" class="ar"/>
+<text x="424" y="290" font-size="12" class="muted">HTTPS POST</text>
+<path d="M410 360 C 460 400, 470 470, 520 480" class="ar dash"/>
+<text x="436" y="430" font-size="12" class="muted">model download</text>
+</svg>
+<figcaption>Figure 1. Context diagram. Solid arrows carry data; dashed arrows are one-time downloads or trust relationships. Nothing sits between the phone and Firebase.</figcaption>
+</figure>
+
+<div class="grid">
+  <div class="card"><h4>What it does</h4><p>Coach to player messaging, a practice calendar, a workout builder, a Locker of HTML worksheets, streaks and celebrations, a roster, and a live match tracker with stats and spreadsheet export.</p></div>
+  <div class="card"><h4>Who uses it</h4><p>Head and assistant coaches; student charters running the tracker; players (all 18+) reading their own matches and messages. There is no parent role.</p></div>
+  <div class="card"><h4>What it costs to run</h4><p>Firebase free (Spark) tier, free GitHub runners because the repo is public, a free Apps Script in the coach's account. The only paid item is the Apple developer account.</p></div>
+  <div class="card"><h4>The architectural bet</h4><p>No custom server. Every rule that matters is a Firestore Security Rule, so a modified client gets the same answer as the real one. This keeps cost at zero and the attack surface small, at the price of no server-side jobs (no push notifications).</p></div>
+</div>
+
+<!-- 3 -->
+<h2 id="glossary"><span class="num">3</span>Glossary for engineers</h2>
+<div class="tbl"><table>
+<thead><tr><th>Term</th><th>Plain meaning</th><th>Structural analogy</th></tr></thead>
+<tbody>
+<tr><td>React Native / Expo</td><td>A framework that writes one JavaScript app and compiles it to native iPhone and Android apps. Expo is the toolkit around it (camera, notifications, builds).</td><td>A standard design you can stamp onto two different sites with site-specific adapters.</td></tr>
+<tr><td>expo-router</td><td>Screens are files in <code>app/</code>; the file path is the screen's address.</td><td>Sheet numbering: the drawing index is the folder structure.</td></tr>
+<tr><td>Hermes</td><td>The JavaScript engine inside the native app. It lacks some browser features (no TextEncoder, no btoa), which shaped the xlsx writer.</td><td>A local material spec that rules out a common product.</td></tr>
+<tr><td>WebView</td><td>A browser window embedded in the app. The tracker runs in one.</td><td>A prefabricated module dropped into the frame.</td></tr>
+<tr><td>Firebase Auth</td><td>Google's login service. Issues a signed token proving who you are and whether your email is verified.</td><td>A stamped ID badge at the site gate.</td></tr>
+<tr><td>Firestore</td><td>A document database. Data is a tree of collections and documents, read and written straight from the phone.</td><td>A plan room with labelled flat files.</td></tr>
+<tr><td>Security Rules</td><td>Server-side conditions on every read and write. The app cannot bypass them.</td><td>The building code and the inspector, together.</td></tr>
+<tr><td><code>onSnapshot</code> listener</td><td>A live subscription: when a document changes, every phone listening gets the new value within about a second.</td><td>A strain gauge wired to a live monitor.</td></tr>
+<tr><td>writeBatch</td><td>Up to 500 writes committed all-or-nothing.</td><td>A single concrete pour: it all sets or none of it does.</td></tr>
+<tr><td>Homography</td><td>The math mapping a flat court in the world to pixels in the camera image.</td><td>A survey transformation between site coordinates and a photo.</td></tr>
+<tr><td>Levenberg-Marquardt</td><td>A least-squares fit that finds the ball trajectory best matching the pixels.</td><td>Fitting a best-fit curve to survey shots, weighting out the bad ones.</td></tr>
+<tr><td>Hidden Markov model (HMM), Viterbi</td><td>A way to find the most likely sequence of hidden states (the true score) from noisy observations (camera events).</td><td>Back-calculating the most likely load history from imperfect gauge readings, constrained by known physics.</td></tr>
+<tr><td>CI (continuous integration)</td><td>Automated tests that run on every push.</td><td>Mandatory inspection before each pour.</td></tr>
+<tr><td>APK / IPA / TestFlight</td><td>The Android install file / the iOS install file / Apple's beta-distribution service.</td><td>Issued-for-construction drawing sets per jurisdiction.</td></tr>
+</tbody></table></div>
+
+<!-- 4 -->
+<h2 id="principles"><span class="num">4</span>Design criteria (the governing code)</h2>
+<p>These are the rules the codebase treats as non-negotiable. Every later section traces back to one of them.</p>
+<div class="tbl"><table>
+<thead><tr><th>#</th><th>Criterion</th><th>Where it is enforced</th></tr></thead>
+<tbody>
+<tr><td>1</td><td><b>Security lives on the server, not in the UI.</b> The UI mirrors the rules; it does not implement them.</td><td><code>firebase/firestore.rules</code>, pinned by 99 cases in <code>firebase/test/rules.test.mjs</code></td></tr>
+<tr><td>2</td><td><b>Invitation only.</b> A player exists only because a coach created their athlete record, and only a verified account at that address can claim it.</td><td>Rules on <code>/athletes</code>; <code>src/session.tsx</code></td></tr>
+<tr><td>3</td><td><b>A permanent record.</b> Threads and messages can never be edited or deleted, by anyone.</td><td><code>allow update, delete: if false</code> on threads and messages</td></tr>
+<tr><td>4</td><td><b>No coach account in the code.</b> A coach is whoever holds a <code>/coaches/{uid}</code> doc, which only the team's secret code can create. Only its SHA-256 hash is stored.</td><td><code>scripts/set-coach-code.mjs</code>, rules on <code>coaches</code> and <code>coachClaims</code></td></tr>
+<tr><td>5</td><td><b>A charted point is never dropped quietly.</b></td><td><code>src/match/sync.ts</code> dirty set plus AsyncStorage</td></tr>
+<tr><td>6</td><td><b>Measurements are estimates and say so.</b> One camera cannot give certainty; labels read "est.", far-court calls read "close".</td><td>Tracker UI, <code>docs/RESEARCH.md</code></td></tr>
+<tr><td>7</td><td><b>A person is never overruled.</b> A confirmed or hand-entered point is a hard constraint on the reconciler.</td><td><code>src/tennis/reconcile.js</code></td></tr>
+<tr><td>8</td><td><b>One source of tennis truth.</b> The app, the tracker page and the tests import the same <code>src/tennis/*.js</code>, so the sheet and the screen cannot disagree.</td><td><code>scripts/build-tracker.mjs --check</code> in CI</td></tr>
+<tr><td>9</td><td><b>Video never leaves the phone.</b> Clips are stored as pose keyframes, not video. The app blocks the microphone permission.</td><td><code>app.json</code> (<code>blockedPermissions: RECORD_AUDIO</code>), <code>matches/{id}/clips</code></td></tr>
+<tr><td>10</td><td><b>Readable outdoors.</b> Dark UI, 3:1 outlines on pressables, 44 pt targets, no colour-only signals.</td><td><code>npm run contrast</code> in CI; <code>docs/DESIGN.md</code></td></tr>
+</tbody></table></div>
+
+<!-- 5 -->
+<h2 id="client"><span class="num">5</span>The client app <span class="pill p-app">On the phone</span></h2>
+<h3>5.1 Technology stack</h3>
+<div class="tbl"><table>
+<thead><tr><th>Layer</th><th>Choice</th><th>Why</th></tr></thead>
+<tbody>
+<tr><td>Framework</td><td>Expo SDK 57, React Native 0.86.3, React 19.2</td><td>One codebase for iOS, Android and web; builds without a Mac or a paid EAS plan</td></tr>
+<tr><td>Navigation</td><td>expo-router 57 (file-based), tabs plus stack</td><td>Screen structure is visible in the folder tree</td></tr>
+<tr><td>Language</td><td>TypeScript 6 for the app; plain ES modules for <code>src/tennis</code> and <code>tracker</code></td><td>The tennis code must also run in a browser and in Node with no build step</td></tr>
+<tr><td>Backend SDK</td><td><code>firebase</code> 12 (the web SDK, also used natively)</td><td>Same calls on every platform</td></tr>
+<tr><td>Animation</td><td>Reanimated 4 CSS transitions, gesture-handler</td><td>Motion as style, no shared values</td></tr>
+<tr><td>Embedded web</td><td>react-native-webview 13</td><td>Hosts the tracker and coach worksheets</td></tr>
+<tr><td>Graphics</td><td>react-native-svg</td><td>Logo, pose clips, charts</td></tr>
+<tr><td>Native services</td><td>expo-notifications, -sharing, -mail-composer, -file-system, -clipboard, -haptics, -keep-awake, -screen-orientation</td><td>See section 15</td></tr>
+</tbody></table></div>
+
+<h3>5.2 Screen map</h3>
+<figure>
+<svg viewBox="0 0 1000 400" role="img" aria-labelledby="navT">
+<title id="navT">Navigation tree</title>
+<rect x="400" y="10" width="200" height="50" rx="8" class="bx-app"/>
+<text x="500" y="32" font-size="14" font-weight="700" text-anchor="middle">app/_layout.tsx</text>
+<text x="500" y="50" font-size="12" text-anchor="middle">SessionProvider + Stack</text>
+<rect x="400" y="90" width="200" height="44" rx="8" class="bx"/>
+<text x="500" y="117" font-size="13" text-anchor="middle">app/index.tsx (auth gate)</text>
+<path d="M500 60 V90" class="ar"/>
+<rect x="40" y="170" width="200" height="74" rx="8" class="bx"/>
+<text x="140" y="194" font-size="13.5" font-weight="700" text-anchor="middle">Signed out</text>
+<text x="140" y="214" font-size="12.5" text-anchor="middle">sign-in, sign-up</text>
+<text x="140" y="232" font-size="12.5" text-anchor="middle">Pending ("Nearly there")</text>
+<path d="M420 134 L180 170" class="ar"/>
+<rect x="300" y="170" width="400" height="74" rx="8" class="bx-app"/>
+<text x="500" y="194" font-size="13.5" font-weight="700" text-anchor="middle">(tabs)/ six tabs</text>
+<text x="500" y="214" font-size="12.5" text-anchor="middle">Messages · Calendar · Matches · Workouts (coach) · Locker · You</text>
+<text x="500" y="232" font-size="12" class="muted" text-anchor="middle">index · calendar · matches · builder · locker · you</text>
+<path d="M500 134 V170" class="ar"/>
+<rect x="760" y="170" width="200" height="74" rx="8" class="bx"/>
+<text x="860" y="194" font-size="13.5" font-weight="700" text-anchor="middle">Account</text>
+<text x="860" y="214" font-size="12.5" text-anchor="middle">delete-account</text>
+<text x="860" y="232" font-size="12" class="muted" text-anchor="middle">required by App Store 5.1.1(v)</text>
+<path d="M580 134 L820 170" class="ar"/>
+<g font-size="12.5">
+<rect x="10" y="290" width="150" height="96" rx="8" class="bx"/>
+<text x="20" y="310" font-weight="700">Messages</text>
+<text x="20" y="330">thread/[id]</text>
+<text x="20" y="348">roster (coach)</text>
+<text x="20" y="366">athlete (coach)</text>
+<rect x="170" y="290" width="150" height="96" rx="8" class="bx"/>
+<text x="180" y="310" font-weight="700">Calendar</text>
+<text x="180" y="330">schedule</text>
+<text x="180" y="348">practice-plan</text>
+<text x="180" y="366">train/[id] (timer)</text>
+<rect x="330" y="290" width="200" height="96" rx="8" class="bx-y"/>
+<text x="340" y="310" font-weight="700">Matches</text>
+<text x="340" y="330">match/new, match/schedule</text>
+<text x="340" y="348">match/[id] (Summary, Sheet,</text>
+<text x="340" y="366">Trends, Export) · sheets</text>
+<text x="340" y="382">match/track/[id] (live)</text>
+<rect x="540" y="290" width="140" height="96" rx="8" class="bx"/>
+<text x="550" y="310" font-weight="700">Workouts</text>
+<text x="550" y="330">builder: templates</text>
+<text x="550" y="348">of timed blocks</text>
+<text x="550" y="366">coach only</text>
+<rect x="690" y="290" width="150" height="96" rx="8" class="bx"/>
+<text x="700" y="310" font-weight="700">Locker</text>
+<text x="700" y="330">workflow/[id]</text>
+<text x="700" y="348">sandboxed HTML</text>
+<text x="700" y="366">worksheets</text>
+<rect x="850" y="290" width="140" height="96" rx="8" class="bx"/>
+<text x="860" y="310" font-weight="700">You</text>
+<text x="860" y="330">settings, streaks,</text>
+<text x="860" y="348">celebrations,</text>
+<text x="860" y="366">sign out, delete</text>
+</g>
+<path d="M360 244 L85 290" class="ar"/><path d="M420 244 L245 290" class="ar"/><path d="M480 244 L430 290" class="ar"/><path d="M540 244 L610 290" class="ar"/><path d="M600 244 L765 290" class="ar"/><path d="M660 244 L920 290" class="ar"/>
+</svg>
+<figcaption>Figure 2. Every screen in <code>app/</code>. The auth gate routes a signed-out user to sign-in, a signed-in user without a role to the Pending screen, and everyone else to the tabs.</figcaption>
+</figure>
+
+<h3>5.3 Internal layers</h3>
+<p>Inside the app, code is layered so that screens never touch Firestore directly. Each layer only calls the one below.</p>
+<div class="tbl"><table>
+<thead><tr><th>Layer</th><th>Files</th><th>Responsibility</th></tr></thead>
+<tbody>
+<tr><td>Screens</td><td><code>app/**</code></td><td>Layout and user interaction only</td></tr>
+<tr><td>Shared UI</td><td><code>src/ui.tsx</code>, <code>src/pickers.tsx</code>, <code>src/SheetGrid.tsx</code>, <code>src/Celebrate.tsx</code>, <code>src/Logo.tsx</code>, <code>src/match/*.tsx</code></td><td>Buttons, cards, banners, the score grid, pose clip playback</td></tr>
+<tr><td>Session</td><td><code>src/session.tsx</code></td><td>Who is signed in, coach or player, live consent, claiming an invite. A React context every screen reads.</td></tr>
+<tr><td>Data access</td><td><code>src/data.ts</code> (1,092 lines), <code>src/matches.ts</code></td><td>Every Firestore read and write, each one shaped to pass a specific rule</td></tr>
+<tr><td>Domain logic (pure)</td><td><code>src/rewards.ts</code>, <code>src/schedule.ts</code>, <code>src/period.ts</code>, <code>src/tennis/*.js</code></td><td>No Firebase, no React, no clock of their own, so they are unit-testable in Node</td></tr>
+<tr><td>Platform adapters</td><td><code>src/firebase.ts</code>, <code>src/notify.ts</code>, <code>src/exporter.ts</code>, <code>src/orientation.ts</code>, <code>src/workflowBridge.ts</code>, <code>src/match/sync.ts</code></td><td>Init Firebase, schedule notifications, share files, lock orientation, bridge WebViews</td></tr>
+</tbody></table></div>
+<div class="eit"><b class="tag">EIT translation</b>The pure domain layer is like a calc package that takes inputs and returns outputs with no reference to the project's file server. Because it has no hidden dependencies, you can check it by hand (or by test) with full confidence. Most of the tennis math lives there.</div>
+
+<!-- 6 -->
+<h2 id="backend"><span class="num">6</span>The backend: Firebase <span class="pill p-cloud">Google cloud</span></h2>
+<div class="kv">
+<dt>Project</dt><dd><code>geneva-tennis-35a1a</code> (production); <code>geneva-tennis-dev</code> for the local emulator</dd>
+<dt>Region</dt><dd>Firestore multi-region <code>nam5</code> (United States)</dd>
+<dt>Plan</dt><dd>Free tier (the README rules out Cloud Functions because they need the paid Blaze plan), therefore no server code</dd>
+<dt>Auth provider</dt><dd>Email and password, with email verification required before any claim</dd>
+<dt>Rules</dt><dd><code>firebase/firestore.rules</code>, deployed from the repo</dd>
+<dt>Emulator</dt><dd>Auth on 9099, Firestore on 8080, UI on 4000 (<code>firebase/firebase.json</code>); needs JDK 21+</dd>
+<dt>Client init</dt><dd><code>src/firebase.ts</code>: one app, Auth persisted through AsyncStorage on native, emulator wiring when <code>EXPO_PUBLIC_USE_EMULATOR=1</code></dd>
+</div>
+<p>The Firebase web config (API key and IDs) is inlined into the app bundle at build time. <b>It is not a secret by design.</b> Anyone can see it; what protects data is the rules file. This is the most common misunderstanding about Firebase, so it is worth stating plainly.</p>
+<div class="ok"><b class="tag">Guarantee</b>Because the iOS app, the Android app and the web build are the same JavaScript holding live listeners on the same collections, cross-platform messaging needs no bridge code. A message typed on an iPhone appears on an Android phone through the same <code>onSnapshot</code> query.</div>
+
+<!-- 7 -->
+<h2 id="identity"><span class="num">7</span>Identity, roles and joining the team</h2>
+<p>There are two roles, decided entirely by documents the rules check.</p>
+<div class="tbl"><table>
+<thead><tr><th>Role</th><th>How you become one</th><th>Sees</th><th>Can do</th></tr></thead>
+<tbody>
+<tr><td><b>Coach</b> (head or assistant)</td><td>Sign up, verify email, enter the team coach code on the Nearly there screen. The rule hashes the code and compares it against the stored SHA-256 key.</td><td>Every thread, the roster's calendar, the Locker, all matches</td><td>Message, invite, schedule, build workouts, publish worksheets, run the tracker, set up Sheets</td></tr>
+<tr><td><b>Player</b> (18+)</td><td>Coach invites name and email on the Roster. The player signs up with that exact address and verifies it. The app claims the athlete record and records consent.</td><td>Their own thread, their calendar, the Locker, team matches</td><td>Message the coach, save worksheets, log workouts, chart matches</td></tr>
+</tbody></table></div>
+<figure>
+<svg viewBox="0 0 1000 300" role="img" aria-labelledby="joinT">
+<title id="joinT">Joining sequence</title>
+<g font-size="13">
+<rect x="10" y="20" width="170" height="60" rx="8" class="bx-app"/><text x="95" y="46" text-anchor="middle" font-weight="700">1. Coach invites</text><text x="95" y="66" text-anchor="middle">name + email</text>
+<rect x="210" y="20" width="170" height="60" rx="8" class="bx-cloud"/><text x="295" y="46" text-anchor="middle" font-weight="700">2. /athletes/{aid}</text><text x="295" y="66" text-anchor="middle">email in both slots</text>
+<rect x="410" y="20" width="170" height="60" rx="8" class="bx-app"/><text x="495" y="46" text-anchor="middle" font-weight="700">3. Player signs up</text><text x="495" y="66" text-anchor="middle">same address</text>
+<rect x="610" y="20" width="170" height="60" rx="8" class="bx-cloud"/><text x="695" y="46" text-anchor="middle" font-weight="700">4. Verify email</text><text x="695" y="66" text-anchor="middle">token refreshed</text>
+<rect x="810" y="20" width="180" height="60" rx="8" class="bx-app"/><text x="900" y="46" text-anchor="middle" font-weight="700">5. Claim slots</text><text x="900" y="66" text-anchor="middle">guardian, then player</text>
+<path d="M180 50 H210" class="ar"/><path d="M380 50 H410" class="ar"/><path d="M580 50 H610" class="ar"/><path d="M780 50 H810" class="ar"/>
+<rect x="810" y="120" width="180" height="60" rx="8" class="bx-app"/><text x="900" y="146" text-anchor="middle" font-weight="700">6. Grant consent</text><text x="900" y="166" text-anchor="middle">consentGrantedAt set</text>
+<path d="M900 80 V120" class="ar"/>
+<rect x="560" y="120" width="210" height="60" rx="8" class="bx-app"/><text x="665" y="146" text-anchor="middle" font-weight="700">7. Coach opens thread</text><text x="665" y="166" text-anchor="middle">threads/{aid}_player</text>
+<path d="M810 150 H770" class="ar"/>
+<rect x="300" y="120" width="220" height="60" rx="8" class="bx-app"/><text x="410" y="146" text-anchor="middle" font-weight="700">8. Ensure membership</text><text x="410" y="166" text-anchor="middle">/members/{uid} for matches</text>
+<path d="M560 150 H520" class="ar"/>
+<rect x="10" y="220" width="980" height="64" rx="8" class="bx"/>
+<text x="24" y="246" font-weight="700">Coach path:</text><text x="120" y="246">sign up, verify, enter code on Nearly there. One batch writes coachClaims/{uid} = hash(code) and coaches/{uid}.</text>
+<text x="24" y="268">The rule accepts only if hash(code) matches a key in coachKeys. The plain code never touches the database.</text>
+</g>
+</svg>
+<figcaption>Figure 3. How a player and a coach join. Slots are claimed one write at a time; if the second write never lands, the next lookup finishes the job instead of leaving the account half attached.</figcaption>
+</figure>
+<p><b>Legacy shape, stated honestly.</b> The rules were first written for parent-and-minor accounts, so an athlete record still has a <code>guardianUid</code> and a <code>playerUid</code>. Today a player is named in both slots. The tests still cover the parent case; the app no longer creates one.</p>
+<p><b>Account deletion.</b> <code>app/delete-account.tsx</code> exists because both stores reject apps that create accounts without in-app deletion. It asks for the password again, then removes the user's own <code>users/{uid}</code> doc and the Auth user. Messages stay, because the record is permanent by design, and the athlete record stays because it is the coach's document.</p>
+
+<!-- 8 -->
+<h2 id="data"><span class="num">8</span>Data model</h2>
+<p>Firestore holds everything server-side. Paths are shown as folders; <code>{x}</code> is a document id.</p>
+<figure>
+<svg viewBox="0 0 1000 470" role="img" aria-labelledby="dmT">
+<title id="dmT">Firestore collections</title>
+<g font-size="12.5">
+<rect x="10" y="10" width="230" height="130" rx="8" class="bx-cloud"/>
+<text x="22" y="32" font-weight="700" font-size="14">Identity</text>
+<text x="22" y="54">coaches/{uid}</text><text x="22" y="72">coachClaims/{uid}  (write once)</text><text x="22" y="90">coachKeys/{key}  (no client access)</text><text x="22" y="108">config/{doc}  (no client access)</text><text x="22" y="126">members/{uid}</text>
+<rect x="260" y="10" width="230" height="130" rx="8" class="bx-cloud"/>
+<text x="272" y="32" font-weight="700" font-size="14">Roster</text>
+<text x="272" y="54">athletes/{aid}</text><text x="282" y="72">/savedWorkflows/{sid}</text><text x="282" y="90">/workoutLog/{eventId}</text><text x="272" y="112">users/{uid}  (own prefs, streaks,</text><text x="272" y="128">mute list; owner only)</text>
+<rect x="510" y="10" width="230" height="130" rx="8" class="bx-cloud"/>
+<text x="522" y="32" font-weight="700" font-size="14">Messaging</text>
+<text x="522" y="54">threads/{aid}_player</text><text x="532" y="72">readers[], athleteId</text><text x="532" y="90">/messages/{mid}</text><text x="542" y="108">senderUid, text, createdAt</text><text x="522" y="128" class="muted">immutable, no edits, no deletes</text>
+<rect x="760" y="10" width="230" height="130" rx="8" class="bx-cloud"/>
+<text x="772" y="32" font-weight="700" font-size="14">Training</text>
+<text x="772" y="54">events/{eid}  (calendar)</text><text x="772" y="72">workoutTemplates/{wid}</text><text x="772" y="90">workflows/{wid}  (HTML,</text><text x="782" y="108">capped near 900 KB)</text><text x="772" y="128" class="muted">seriesId groups repeats</text>
+<rect x="10" y="170" width="730" height="150" rx="8" class="bx-y"/>
+<text x="22" y="192" font-weight="700" font-size="14">Matches</text>
+<text x="22" y="214">matches/{matchId}: title, date, kind, position, names[ours, theirs], athleteId?, opponentSchool?, formatId, format,</text>
+<text x="22" y="232">firstServer, nearAtStart, status live|final, scoreLine, pointCount, summary, alerts[] (cap 60), sheetUrl?, sheetId?,</text>
+<text x="22" y="250">fixtureId?, createdBy, createdAt, updatedAt, lastSyncAt</text>
+<text x="32" y="274">/points/{nnnn}: one PointRecord per point, id zero-padded ("0007"), n from 1 to 2000</text>
+<text x="32" y="294">/clips/{clipId}: alertId, title, who, fps, frames (pose keyframes as compact JSON, cap 180 KB)</text>
+<rect x="760" y="170" width="230" height="150" rx="8" class="bx-cloud"/>
+<text x="772" y="192" font-weight="700" font-size="14">Team</text>
+<text x="772" y="214">team/settings</text><text x="782" y="232">sheetsUrl?</text><text x="782" y="250">sheetsToken?</text><text x="782" y="268">coachEmail?</text><text x="772" y="294" class="muted">coach writes, members read</text>
+<rect x="10" y="350" width="980" height="106" rx="8" class="bx"/>
+<text x="22" y="372" font-weight="700" font-size="14">On the device, not in Firestore</text>
+<text x="22" y="394">AsyncStorage: Firebase Auth session; unsynced tracker points per match (the safety net for dead spots at the courts).</text>
+<text x="22" y="414">Tracker localStorage (plain browser only): the whole match, so the standalone page works with no account.</text>
+<text x="22" y="434">Bundled in the binary: built-in worksheets including the Match Tracker page (src/worksheets.generated.ts, about 526 KB).</text>
+</g>
+</svg>
+<figcaption>Figure 4. Collections grouped by purpose. The authoritative point type is <code>src/tennis/index.d.ts</code>; prose for the match contract is <code>docs/MATCH-DATA.md</code>.</figcaption>
+</figure>
+<h3>8.1 Why the shape looks like this</h3>
+<ul class="tight">
+<li><b>Thread ids are derived</b> (<code>{athleteId}_player</code>) so the coach cannot create two threads for one player, and the rules can check membership by reading the athlete doc.</li>
+<li><b><code>readers</code> is an array on the thread</b> so a single <code>array-contains</code> query lists every thread a user may see, and the rules can prove that exact query is safe.</li>
+<li><b>Points are a subcollection, not an array</b>, because a match can run to hundreds of points, a document caps at 1 MiB, and the sheet needs upsert by point number.</li>
+<li><b>The match doc is denormalised</b> (<code>scoreLine</code>, <code>summary</code>) so the Matches list renders from 150 small documents without reading thousands of points.</li>
+<li><b>Streaks live in <code>users/{uid}</code></b>, readable only by the owner. They are not defended against a determined owner, on purpose: the only person a lie reaches is the liar.</li>
+</ul>
+
+<!-- 9 -->
+<h2 id="security"><span class="num">9</span>Security model</h2>
+<p>The rules file is the most important file in the repo. It ends with a catch-all deny, so anything not explicitly allowed is refused.</p>
+<div class="tbl"><table>
+<thead><tr><th>Path</th><th>Read</th><th>Write</th><th>Key condition</th></tr></thead>
+<tbody>
+<tr><td><code>coaches/{uid}</code></td><td>signed in</td><td>create/update self only; never delete</td><td>Valid coach claim must accompany it</td></tr>
+<tr><td><code>coachClaims/{uid}</code></td><td>nobody</td><td>create once</td><td>Hashed code must match <code>coachKeys</code></td></tr>
+<tr><td><code>config</code>, <code>coachKeys</code></td><td>nobody</td><td>nobody</td><td>Admin scripts only (service account)</td></tr>
+<tr><td><code>athletes/{aid}</code></td><td>coach, or the invited/claimed person</td><td>coach creates/deletes; claimant fills own slot; only the guardian slot writes consent</td><td>Verified email must match the invite</td></tr>
+<tr><td><code>threads/{tid}</code></td><td>coach or listed reader</td><td>coach creates; never updated or deleted</td><td>Audience must equal the athlete's slots</td></tr>
+<tr><td><code>threads/.../messages</code></td><td>thread readers</td><td>create only; never updated or deleted</td><td>Sender must be self; player needs consent on record</td></tr>
+<tr><td><code>events</code></td><td>coach, or athletes in the audience</td><td>coach</td><td>Typed fields, bounded audience</td></tr>
+<tr><td><code>workflows</code></td><td>any signed-in user</td><td>coach</td><td>HTML under about 900 KB</td></tr>
+<tr><td><code>athletes/.../savedWorkflows</code>, <code>workoutLog</code></td><td>coach, the athlete</td><td>the athlete</td><td>At most 200 answer keys</td></tr>
+<tr><td><code>workoutTemplates</code></td><td>coach</td><td>coach</td><td></td></tr>
+<tr><td><code>users/{uid}</code></td><td>owner</td><td>owner</td><td>Typed prefs only</td></tr>
+<tr><td><code>members/{uid}</code></td><td>owner, coach</td><td>create self (tied to a claimed athlete); coach deletes</td><td>Gate for match data</td></tr>
+<tr><td><code>matches/**</code></td><td>coach or member</td><td>coach or member; delete by coach or creator</td><td>Point n from 1 to 2000; clip size capped</td></tr>
+<tr><td><code>team/settings</code></td><td>coach or member</td><td>coach</td><td></td></tr>
+<tr><td><code>/{document=**}</code></td><td colspan="3">deny everything else</td></tr>
+</tbody></table></div>
+<div class="eit"><b class="tag">EIT translation</b>Rules OR together, like alternate load paths: if any rule allows a request, it goes through. That is why the catch-all is a deny, and why the code comments warn that a broad allow anywhere would silently override a careful deny elsewhere. Adding a rule is like adding a member: check what new load path it opens.</div>
+<h3>9.1 Threat model in one table</h3>
+<div class="tbl"><table>
+<thead><tr><th>Threat</th><th>Mitigation</th></tr></thead>
+<tbody>
+<tr><td>Someone downloads the app and signs up uninvited</td><td>Signs in to an empty app; no athlete record names them</td></tr>
+<tr><td>A player tries to become a coach</td><td>Needs the coach code; only its hash is stored and <code>coachKeys</code> is unreadable</td></tr>
+<tr><td>Modified client edits or deletes a message</td><td>Rules refuse; tested</td></tr>
+<tr><td>Coach forges a player's consent</td><td>Only the player's own slot may write consent; tested</td></tr>
+<tr><td>Sheets token leaks</td><td>Holder can only create sheets in the coach's Drive; coach rotates <code>TOKEN</code> and redeploys</td></tr>
+<tr><td>Malicious worksheet HTML</td><td>Only coaches publish; it runs inside a sandboxed WebView with a narrow bridge (<code>data-k</code> fields only)</td></tr>
+<tr><td>Release panel abused from a browser tab</td><td>Binds to 127.0.0.1, checks the Host header, holds no credential (uses the signed-in <code>gh</code>)</td></tr>
+<tr><td>Camera footage privacy</td><td>Analysed on the phone; nothing uploaded but numbers and pose keyframes; no microphone</td></tr>
+</tbody></table></div>
+
+<!-- 10 -->
+<h2 id="flows"><span class="num">10</span>Load paths: the key data flows</h2>
+<h3>10.1 Sending a message</h3>
+<ol class="tight">
+<li>Player types in <code>app/thread/[id].tsx</code>; <code>canPostIn()</code> hides the box if consent is missing (UI mirror only).</li>
+<li><code>sendMessage()</code> in <code>src/data.ts</code> adds a doc to <code>threads/{tid}/messages</code> with a server timestamp.</li>
+<li>Firestore runs the <code>messages</code> create rule: reader of the thread, sender is self, consent on record.</li>
+<li>Every phone with <code>subscribeMessages()</code> open gets the new doc in about a second. The thread list updates through <code>subscribeLastMessage()</code>.</li>
+</ol>
+<h3>10.2 Scheduling a season of practices</h3>
+<ol class="tight">
+<li>Coach picks weekdays, a time and a number of weeks on <code>app/practice-plan.tsx</code>.</li>
+<li><code>planDates()</code> in <code>src/schedule.ts</code> (pure, tested) expands the dates.</li>
+<li><code>scheduleTeam()</code> writes one team event per date in a batch, all sharing a <code>seriesId</code>, capped at 480 scheduled events.</li>
+<li>"Cancel them all" calls <code>deleteSeries()</code>; edits can apply to the series through <code>applyToSeries()</code>.</li>
+</ol>
+<h3>10.3 Running a workout</h3>
+<ol class="tight">
+<li>Player opens a session from Calendar into <code>app/train/[id].tsx</code>: one block at a time with a clock.</li>
+<li>On the last block, <code>logWorkoutDone()</code> writes <code>athletes/{aid}/workoutLog/{eventId}</code>, and <code>finishWorkout()</code> in <code>src/rewards.ts</code> returns the streak patch for <code>users/{uid}</code>.</li>
+<li>A celebration plays; finishing twice pays once (<code>doneEvents</code>).</li>
+</ol>
+<h3>10.4 Filling a Locker worksheet</h3>
+<ol class="tight">
+<li>Coach publishes HTML to <code>workflows/{wid}</code> (or it ships built in).</li>
+<li><code>app/workflow/[id].tsx</code> loads it in a WebView and injects <code>src/workflowBridge.ts</code>.</li>
+<li>The bridge restores saved answers into every <code>[data-k]</code> input and posts them back on Save. The HTML author needs to know nothing else.</li>
+<li>Answers save to <code>athletes/{aid}/savedWorkflows/{workflowId}_{period}</code>; <code>src/period.ts</code> buckets them daily, weekly or monthly.</li>
+</ol>
+<h3>10.5 A tennis point, end to end</h3>
+<figure>
+<svg viewBox="0 0 1000 250" role="img" aria-labelledby="ptT">
+<title id="ptT">Point load path</title>
+<g font-size="12.5">
+<rect x="10" y="40" width="140" height="80" rx="8" class="bx-y"/><text x="80" y="66" text-anchor="middle" font-weight="700">Camera frame</text><text x="80" y="86" text-anchor="middle">30 fps, 16:9</text><text x="80" y="104" text-anchor="middle">landscape</text>
+<rect x="175" y="40" width="140" height="80" rx="8" class="bx-y"/><text x="245" y="66" text-anchor="middle" font-weight="700">Vision</text><text x="245" y="86" text-anchor="middle">ball blobs,</text><text x="245" y="104" text-anchor="middle">two poses</text>
+<rect x="340" y="40" width="140" height="80" rx="8" class="bx-y"/><text x="410" y="66" text-anchor="middle" font-weight="700">Flight fit</text><text x="410" y="86" text-anchor="middle">hits, bounces,</text><text x="410" y="104" text-anchor="middle">pace, spin</text>
+<rect x="505" y="40" width="140" height="80" rx="8" class="bx-y"/><text x="575" y="66" text-anchor="middle" font-weight="700">Umpire</text><text x="575" y="86" text-anchor="middle">evidence for</text><text x="575" y="104" text-anchor="middle">each point</text>
+<rect x="670" y="40" width="140" height="80" rx="8" class="bx-y"/><text x="740" y="66" text-anchor="middle" font-weight="700">Reconciler</text><text x="740" y="86" text-anchor="middle">HMM score,</text><text x="740" y="104" text-anchor="middle">confidence</text>
+<rect x="835" y="40" width="155" height="80" rx="8" class="bx-y"/><text x="912" y="66" text-anchor="middle" font-weight="700">Charter taps</text><text x="912" y="86" text-anchor="middle">Confirm / Fix</text><text x="912" y="104" text-anchor="middle">if conf &lt; 0.9</text>
+<path d="M150 80 H175" class="ar"/><path d="M315 80 H340" class="ar"/><path d="M480 80 H505" class="ar"/><path d="M645 80 H670" class="ar"/><path d="M810 80 H835" class="ar"/>
+<rect x="670" y="160" width="155" height="76" rx="8" class="bx-app"/><text x="747" y="184" text-anchor="middle" font-weight="700">MatchSync</text><text x="747" y="204" text-anchor="middle">every 3 points or</text><text x="747" y="222" text-anchor="middle">end of game</text>
+<path d="M912 120 V198 H825" class="ar-g"/><text x="860" y="190" font-size="12" class="muted">gt:points</text>
+<rect x="420" y="160" width="190" height="76" rx="8" class="bx-cloud"/><text x="515" y="184" text-anchor="middle" font-weight="700">Firestore batch</text><text x="515" y="204" text-anchor="middle">points + match doc</text><text x="515" y="222" text-anchor="middle">coach list updates live</text>
+<rect x="170" y="160" width="190" height="76" rx="8" class="bx-ext"/><text x="265" y="184" text-anchor="middle" font-weight="700">Google Sheet</text><text x="265" y="204" text-anchor="middle">pushPoints upsert</text><text x="265" y="222" text-anchor="middle">by point number</text>
+<path d="M670 198 H610" class="ar"/><path d="M670 220 C 560 250, 420 250, 360 220" class="ar"/>
+<rect x="10" y="160" width="140" height="76" rx="8" class="bx"/><text x="80" y="184" text-anchor="middle" font-weight="700">AsyncStorage</text><text x="80" y="204" text-anchor="middle">until confirmed</text>
+<path d="M747 236 V244 H80 V236" class="ar dash"/>
+</g>
+</svg>
+<figcaption>Figure 5. One point's journey. Yellow runs inside the tracker page; gold is the app host; blue is Firestore; red is the coach's Google account. The sheet is never more than 3 points or one game behind.</figcaption>
+</figure>
+
+<!-- 11 -->
+<h2 id="tracker"><span class="num">11</span>The match tracker subsystem <span class="pill p-app">On the phone</span></h2>
+<p>The flagship. A phone on the back fence follows both players and the ball, keeps the score in college format and measures ball pace, net clearance, topspin, racket speed, depth and body shape.</p>
+<h3>11.1 Packaging: one page, three uses</h3>
+<p><code>scripts/build-tracker.mjs</code> concatenates <code>src/tennis/*.js</code> and <code>tracker/*.js</code> into one self-contained file, <code>scripts/worksheets/match-tracker.html</code>. ES module syntax is stripped, which is why every shared file prefixes its private helpers (<code>_sc_</code>, <code>_st_</code>) to avoid name collisions in one scope. <code>npm run worksheets</code> then bakes the page into <code>src/worksheets.generated.ts</code> so it ships inside the binary and works offline on first launch.</p>
+<div class="grid">
+<div class="card"><h4>In the app</h4><p><code>app/match/track/[id].tsx</code> hosts it full screen, keeps the phone awake, injects <code>__gtInit</code> with the match and saved points, and relays every <code>gt:*</code> message to <code>MatchSync</code>.</p></div>
+<div class="card"><h4>In the Locker</h4><p>The same page as a built-in worksheet. It marks no <code>data-k</code> fields, so the bridge reports zero and the Save button hides itself.</p></div>
+<div class="card"><h4>In a browser</h4><p>No <code>ReactNativeWebView</code>, so the page stores the match in localStorage, downloads files with Blob links, uses <code>mailto:</code> and posts straight to the Sheets connector. "Watch the demo match" runs the whole pipeline on a simulated match.</p></div>
+</div>
+<h3>11.2 Modules</h3>
+<div class="tbl"><table>
+<thead><tr><th>File</th><th>Lines</th><th>Job</th></tr></thead>
+<tbody>
+<tr><td><code>tracker/engine.js</code></td><td>971</td><td>Court geometry, camera model, ball physics, the demo match. World frame: x across, y down court from the camera baseline (0 to 23.77 m), z up.</td></tr>
+<tr><td><code>tracker/vision.js</code></td><td>804</td><td>Ball pixels (three-frame difference, optic-yellow check, connected components), the two MediaPipe pose detectors, <code>ServeWatch</code> (serves from the body).</td></tr>
+<tr><td><code>tracker/ballnet.js</code></td><td></td><td>A 5.7k-weight CNN that classifies 16 px candidate patches as ball or not ball.</td></tr>
+<tr><td><code>tracker/flight.js</code></td><td>584</td><td>Each flight between events as one 3-D trajectory under gravity, drag and Magnus lift, fitted to all its pixels at once (Levenberg-Marquardt, Cauchy weighted).</td></tr>
+<tr><td><code>tracker/app.js</code></td><td>1,203</td><td>The page: setup, calibration, the analysis loop, charting, panels, sync, exports.</td></tr>
+<tr><td><code>tracker/shell.html</code></td><td>315</td><td>Markup and styles the build wraps around the scripts.</td></tr>
+</tbody></table></div>
+<h3>11.3 Calibration</h3>
+<ol class="tight">
+<li>The charter taps four court points. That gives a homography.</li>
+<li>Focal length, rotation and camera position are recovered from it (Zhang's constraints, principal point at image centre).</li>
+<li>The camera is refined against about 150 points found along the painted lines, which takes line error from 2 to 4 px down to under 1 px.</li>
+<li>Every 8 s between points, the fit repeats from the current camera, so a phone that shifts on the fence (the test video jumped 11 px) re-locks automatically. A move too large for a minute asks for new taps.</li>
+<li>The page reports lens angle, camera height, matched line points, and far-end resolution ("29 cm a pixel") with the one change that would sharpen it most.</li>
+</ol>
+<div class="eit"><b class="tag">EIT translation</b>This is a resection, the same idea as locating a total station from known control points, followed by a least-squares adjustment to many more observations. The four taps are rough control; the painted lines are the dense survey. The re-lock is like re-shooting control mid-job when someone bumps the tripod.</div>
+<h3>11.4 Mount geometry and resolution</h3>
+<p>At the far baseline one pixel spans roughly <code>D² / (f · h)</code> of court, where D is distance, f focal length in pixels, h camera height. From the original advice (0.5x lens, 3 m back, arm's reach high) that is about 45 cm per pixel; from a 1x lens 7 m back at 4 m high it is about 17 cm. That is why the far court is reported as coarser and why far line calls say "close" instead of in or out.</p>
+<h3>11.5 Performance budget</h3>
+<ul class="tight">
+<li>Frames come off the GPU through a WebGL framebuffer that averages camera pixels (about 3 ms on a laptop, versus about 24 ms through a CPU canvas). The shader runs in highp because phone mediump is 16-bit.</li>
+<li>A second full-resolution band covers the far half (about 200k pixels), where the ball is 1 to 3 px. Phones that cannot fit both into two thirds of a 30 fps frame drop the band for that match.</li>
+<li>Two pose models (lite for the near player on the full frame, full for an upscaled far crop) run in a web worker, alternating, at most 30 passes a second total.</li>
+<li>Ball pixel detection costs about 2 ms a frame at 640 by 360.</li>
+</ul>
+
+<!-- 12 -->
+<h2 id="scoring"><span class="num">12</span>From pixels to a score</h2>
+<p>The camera sees hits and bounces. The score comes from three layers in <code>src/tennis/</code>, shared by the tracker and the tests.</p>
+<div class="tbl"><table>
+<thead><tr><th>Layer</th><th>File</th><th>Input</th><th>Output</th></tr></thead>
+<tbody>
+<tr><td>1. Camera scoring</td><td><code>umpire.js</code> (964 lines)</td><td>Hits, bounces, serves seen on the body</td><td>Evidence per point: which end served, from which half, how the last ball landed and the camera's error there, ace and double-fault likelihood. Never a score.</td></tr>
+<tr><td>2. Reconciler</td><td><code>reconcile.js</code> (533 lines)</td><td>Evidence plus anchors (server and half, which player is near, change of ends, pause length: 90 s changeover, 120 s set break)</td><td>Viterbi: the most likely score history. Forward-backward: each point's confidence. Missed and phantom points are allowed edges.</td></tr>
+<tr><td>3. The players' call stands</td><td><code>reconcile.js</code></td><td>Decoded score versus a confident camera read</td><td>A note in the sheet ("The camera read this ball in by about 18 cm") rather than a ruling.</td></tr>
+</tbody></table></div>
+<p>Then <code>score.js</code> (pure college scoring: no-ad, best of three, full third set, tiebreak at 6-6, doubles one set), <code>stats.js</code> (serve, return, rally length, pressure points, wings), <code>trends.js</code> (twelve detectors that mute for 12 points after firing), <code>sheets.js</code> (row layout), and <code>xlsx.js</code> (a real OOXML workbook with its own ZIP, CRC-32, UTF-8 and base64, because Hermes has none of them).</p>
+<h3>12.1 When the score changes on screen</h3>
+<p>Each point is decided at once against the history shown. History is revisited only at an anchor (change of ends, a new game's serve, a changeover-length pause), and a toast says what moved and why. Points a person confirmed are hard constraints; if they cannot all be true under the rules, the reconciler says so and changes none of them.</p>
+<h3>12.2 Measured accuracy (repo benches)</h3>
+<div class="tbl"><table>
+<thead><tr><th>Bench</th><th>Result</th></tr></thead>
+<tbody>
+<tr><td>Reconciler given stated camera error rates</td><td>94.2% of points right (camera alone 88.6%); the 80% it is sure of are 99.5% right; final score right in 26 of 30 matches</td></tr>
+<tr><td>Plus the server's spoken score</td><td>97.4% of points; the 90% it is sure of are 99.6% right</td></tr>
+<tr><td>Full chain on physics simulation, 3% hits and 4% bounces dropped</td><td>Scoreboard right after 95.6% of games; 94.3% of points as shown; the 89% it is sure of are 99.1% right</td></tr>
+<tr><td>Pace on rendered demo pixels</td><td>1.6 mph RMS</td></tr>
+<tr><td>Real college clip, 34 labelled events at 30 fps</td><td>28 found with 4 false (was 24 with 11 false before October)</td></tr>
+<tr><td>Serves on real video (two windows)</td><td>14 of 14 and 8 of 8, right half, none false</td></tr>
+</tbody></table></div>
+<div class="warn"><b class="tag">Read with care</b>One 34-event clip is a small sample, and a single reading on a knife edge can flip with a 1 px calibration change. The repo already scores changes averaged over five calibrations. No bench measures a real fence camera end to end against a hand chart yet; <code>docs/MATCH-DATA.md</code> describes exactly how to run that test.</div>
+
+<!-- 13 -->
+<h2 id="sync"><span class="num">13</span>Reliability and sync guarantees</h2>
+<p><code>src/match/sync.ts</code> exists to keep one promise: <b>a charted point is never dropped quietly.</b></p>
+<ul class="tight">
+<li>Every point sits in a <code>dirty</code> map until a commit that carried it succeeds, and is mirrored to AsyncStorage (<code>saveUnsynced</code> / <code>loadUnsynced</code>). A dead spot at the courts or a phone that dies mid-set ends with the point in Firestore later.</li>
+<li>A version counter tells a commit whether something arrived while it was in flight, so nothing is marked saved that was not.</li>
+<li>Batches are capped at 450 operations (Firestore refuses past 500; the match update rides along).</li>
+<li>A commit pending past 6 s is treated as "no signal", not "slow server", and the screen says so.</li>
+<li>Retries back off. The state shown to the charter is one of <code>ok</code>, <code>offline</code>, <code>denied</code>, <code>failed</code>, <code>gone</code> for the database and <code>off</code>, <code>idle</code>, <code>pushing</code>, <code>ok</code>, <code>failed</code> for the sheet.</li>
+<li>Point numbers outside 1 to 2000 are rejected at the boundary, because one bad point would sink a whole batch with every good point in it.</li>
+<li>Undone points are remembered (<code>unsheet</code>) so their rows can be removed from the Google Sheet too.</li>
+</ul>
+<div class="eit"><b class="tag">EIT translation</b>This is redundancy with a clear failure mode. The local copy is the second load path; the status indicator is the deflection gauge that tells you when the primary path is not carrying load.</div>
+
+<!-- 14 -->
+<h2 id="integrations"><span class="num">14</span>External integrations <span class="pill p-ext">Third party</span></h2>
+<h3>14.1 Google Sheets connector</h3>
+<p>An Apps Script web app the coach pastes into their own Google account once (about 3 minutes; <code>sheets-connector/README.md</code>). It runs as the coach and is reachable by anyone, but does nothing without the token.</p>
+<div class="tbl"><table>
+<thead><tr><th>Action</th><th>Body</th><th>Returns</th></tr></thead>
+<tbody>
+<tr><td><code>ping</code></td><td><code>{}</code></td><td><code>{ ok, owner, version }</code></td></tr>
+<tr><td><code>createMatch</code></td><td><code>{ match: { id, title, date, names } }</code></td><td>A new formatted spreadsheet in the coach's Drive: <code>{ sheetId, url }</code></td></tr>
+<tr><td><code>pushPoints</code></td><td><code>{ match, header, rows, summary }</code></td><td>Rows upserted by point number: <code>{ written, url }</code></td></tr>
+</tbody></table></div>
+<p>Requests use <code>Content-Type: text/plain</code> so the browser sends no CORS preflight, which Apps Script cannot answer. The connector source is also generated into <code>src/tennis/connectorSource.js</code> by <code>npm run connector</code>, so the app can show the coach exactly what to paste, versioned (<code>CONNECTOR_VERSION</code>).</p>
+<h3>14.2 Spreadsheets without the connector</h3>
+<ul class="tight">
+<li><b>Excel (.xlsx)</b>: Summary, Points, Shots, Serve Map and Trends sheets, built on the phone and shared through the OS share sheet.</li>
+<li><b>Copy for Google Sheets</b>: tab-separated rows on the clipboard, paste at A1.</li>
+<li><b>Email stats</b>: the mail composer with the .xlsx attached, addressed to the coach email in team settings.</li>
+</ul>
+<h3>14.3 MediaPipe and fonts</h3>
+<p>The tracker loads <code>@mediapipe/tasks-vision</code> from jsDelivr and the lite and full pose models from <code>storage.googleapis.com</code>, plus Google Fonts. These are fetched at runtime. See risk R3.</p>
+<h3>14.4 Apple and Google stores</h3>
+<p>App Store Connect API (signing, TestFlight upload, metadata push, certificate pruning) and Google Play (service account upload, data safety form). Details in section 18.</p>
+
+<!-- 15 -->
+<h2 id="local"><span class="num">15</span>On-device services</h2>
+<div class="tbl"><table>
+<thead><tr><th>Service</th><th>Used for</th><th>Note</th></tr></thead>
+<tbody>
+<tr><td>Local notifications (<code>src/notify.ts</code>)</td><td>Streak reminders at 18:00 (nudge) and 10:00 (broken)</td><td>No push server. Every reminder is cancelled and re-planned on each open, so one only fires if the athlete genuinely did not return.</td></tr>
+<tr><td>Camera</td><td>The tracker only</td><td>Optional; a Play manifest plugin marks camera hardware not required so tablets and Chromebooks can install</td></tr>
+<tr><td>Keep awake, orientation lock</td><td>Live tracking</td><td>The page refuses to calibrate with the phone upright</td></tr>
+<tr><td>Share sheet, file system, mail composer, clipboard</td><td>Exports</td><td><code>src/exporter.ts</code></td></tr>
+<tr><td>Haptics</td><td>Confirm and Fix taps</td><td></td></tr>
+<tr><td>AsyncStorage</td><td>Auth session, unsynced points</td><td></td></tr>
+</tbody></table></div>
+
+<!-- 16 -->
+<h2 id="design"><span class="num">16</span>Design system</h2>
+<p>Tokens in <code>src/theme.ts</code>, components in <code>src/ui.tsx</code>, rules in <code>docs/DESIGN.md</code>, brand in <code>PRODUCT.md</code> and generated by <code>scripts/brand.mjs</code>.</p>
+<ul class="tight">
+<li><b>Colour</b>: night ground <code>#0B0B0D</code>, Geneva gold <code>#C99A2C</code>, New Gold <code>#DAAF48</code>, court blue, optic yellow <code>#DDF54A</code> for the live target. The college shield and tornado are trademarks and not used; the mark is an original gold ball whose seam is a G.</li>
+<li><b>Four rules</b>: continuous corners; one motion language (press sinks to 0.975 in 90 ms, lifts over 320 ms; arrival stagger 40 ms, capped at 6 cards; reduced motion removes, not shortens); fixed type roles; one filled gold button per screen.</li>
+<li><b>A 50-point anti-slop checklist</b>, each item marked fixed, checked or kept on purpose.</li>
+<li><b>Outdoor glare</b>: dark UI and 3:1 outlines on anything pressable, verified by <code>npm run contrast</code> with zero failures.</li>
+</ul>
+
+<!-- 17 -->
+<h2 id="quality"><span class="num">17</span>Testing and quality gates <span class="pill p-dev">Build and test</span></h2>
+<p>CI (<code>.github/workflows/ci.yml</code>, Ubuntu, Node 22.13) runs all of these on every push and pull request to <code>main</code>. Nothing in CI signs or ships.</p>
+<div class="tbl"><table>
+<thead><tr><th>Command</th><th>What it protects</th><th>Cases</th></tr></thead>
+<tbody>
+<tr><td><code>typecheck</code></td><td>TypeScript across the app</td><td></td></tr>
+<tr><td><code>test:rules</code></td><td>The security model, in the Firestore emulator, including the exact queries <code>src/data.ts</code> runs</td><td>99</td></tr>
+<tr><td><code>test:messages</code></td><td>Messaging rules end to end</td><td>10</td></tr>
+<tr><td><code>test:tennis</code></td><td>Scoring, stats, trends, xlsx, sheets</td><td>57</td></tr>
+<tr><td><code>test:tracker</code> / <code>check:tracker</code></td><td>Flight reader on simulated matches; the committed tracker page is not stale</td><td>60</td></tr>
+<tr><td><code>test:reconcile</code></td><td>HMM accuracy benches</td><td>10</td></tr>
+<tr><td><code>check:worksheets</code></td><td>Generated worksheet bundle matches its HTML sources</td><td></td></tr>
+<tr><td><code>test:schedule</code>, <code>test:period</code>, <code>test:rewards</code></td><td>Calendar expansion, submission periods, streak math</td><td></td></tr>
+<tr><td><code>test:bridge</code></td><td>The WebView bridge script</td><td></td></tr>
+<tr><td><code>test:auth</code></td><td>Auth error messages never leak whether an account exists</td><td></td></tr>
+<tr><td><code>check:keyboard</code></td><td>Keyboard avoidance on form screens</td><td>12</td></tr>
+<tr><td><code>contrast</code></td><td>Every colour pairing meets its contrast target</td><td></td></tr>
+<tr><td><code>test:appstore</code>, <code>test:play</code>, <code>test:review</code>, <code>test:panel</code></td><td>Store metadata, Play manifest, review account script, release panel</td><td>11, 3, 9, 9</td></tr>
+</tbody></table></div>
+<p><b>Build check (iOS)</b>: a macOS runner compiles the iOS app on every push to <code>main</code>, so a native build break is found before release day.</p>
+<div class="eit"><b class="tag">EIT translation</b>The "--check" jobs are drift checks: generated files are committed, and CI regenerates them and fails if they differ. It is the software version of checking that the issued drawings match the model.</div>
+
+<!-- 18 -->
+<h2 id="release"><span class="num">18</span>Build and release pipeline <span class="pill p-dev">Build and test</span></h2>
+<figure>
+<svg viewBox="0 0 1000 300" role="img" aria-labelledby="relT">
+<title id="relT">Release pipeline</title>
+<g font-size="12.5">
+<rect x="10" y="110" width="150" height="80" rx="8" class="bx-dev"/><text x="85" y="138" text-anchor="middle" font-weight="700">Ship.ps1</text><text x="85" y="158" text-anchor="middle">or release panel</text><text x="85" y="176" text-anchor="middle">pushes a v* tag</text>
+<rect x="200" y="20" width="250" height="110" rx="8" class="bx-dev"/><text x="325" y="44" text-anchor="middle" font-weight="700">android-apk.yml (Ubuntu)</text><text x="325" y="64" text-anchor="middle">expo prebuild, assembleRelease</text><text x="325" y="82" text-anchor="middle">arm64 only, 6 GB Gradle heap</text><text x="325" y="100" text-anchor="middle">re-sign with upload keystore</text><text x="325" y="118" text-anchor="middle" class="muted">debug-signed if no keystore</text>
+<rect x="200" y="170" width="250" height="110" rx="8" class="bx-dev"/><text x="325" y="194" text-anchor="middle" font-weight="700">ios-testflight.yml (macOS 26)</text><text x="325" y="214" text-anchor="middle">expo prebuild, xcodebuild archive</text><text x="325" y="232" text-anchor="middle">Xcode cloud signing via ASC key</text><text x="325" y="250" text-anchor="middle">fastlane pilot upload</text><text x="325" y="268" text-anchor="middle" class="muted">also monthly keep-alive</text>
+<path d="M160 140 L200 80" class="ar"/><path d="M160 160 L200 220" class="ar"/>
+<rect x="500" y="40" width="200" height="70" rx="8" class="bx-ext"/><text x="600" y="68" text-anchor="middle" font-weight="700">GitHub Release</text><text x="600" y="88" text-anchor="middle">geneva-tennis.apk</text>
+<rect x="500" y="190" width="200" height="70" rx="8" class="bx-ext"/><text x="600" y="218" text-anchor="middle" font-weight="700">TestFlight</text><text x="600" y="238" text-anchor="middle">internal testers</text>
+<path d="M450 75 H500" class="ar"/><path d="M450 225 H500" class="ar"/>
+<rect x="750" y="20" width="240" height="70" rx="8" class="bx-dev"/><text x="870" y="46" text-anchor="middle" font-weight="700">testflight-when-ready.yml</text><text x="870" y="66" text-anchor="middle">every 30 min: app record exists?</text><text x="870" y="82" text-anchor="middle">start first build, then disable</text>
+<rect x="750" y="110" width="240" height="70" rx="8" class="bx-dev"/><text x="870" y="136" text-anchor="middle" font-weight="700">appstore-metadata.yml</text><text x="870" y="156" text-anchor="middle">dry run, push listing, read back</text>
+<rect x="750" y="200" width="240" height="70" rx="8" class="bx-dev"/><text x="870" y="226" text-anchor="middle" font-weight="700">prune-dev-certs.yml</text><text x="870" y="246" text-anchor="middle">revoke stale CI certificates</text>
+<path d="M780 90 C 760 150, 740 200, 702 222" class="ar dash"/>
+</g>
+</svg>
+<figcaption>Figure 6. Release workflows. A pushed <code>v*</code> tag builds both binaries on free GitHub runners. No Mac and no EAS subscription are needed.</figcaption>
+</figure>
+<div class="tbl"><table>
+<thead><tr><th>Workflow</th><th>Trigger</th><th>Runner</th><th>Output</th></tr></thead>
+<tbody>
+<tr><td><code>ci.yml</code></td><td>push / PR to main</td><td>ubuntu-24.04</td><td>Pass or fail</td></tr>
+<tr><td><code>build-check.yml</code></td><td>push / PR to main</td><td>macos-26</td><td>iOS compiles</td></tr>
+<tr><td><code>android-apk.yml</code></td><td><code>v*</code> tag, manual (ABIs, Play track)</td><td>ubuntu-24.04</td><td>Signed APK on the release; optional .aab for Play</td></tr>
+<tr><td><code>ios-testflight.yml</code></td><td><code>v*</code> tag, manual, monthly cron (1st, 07:00 UTC)</td><td>macos-26</td><td>TestFlight build; .ipa artifact</td></tr>
+<tr><td><code>testflight-when-ready.yml</code></td><td>every 30 minutes</td><td>ubuntu-24.04</td><td>Starts the first iOS build once the App Store record exists</td></tr>
+<tr><td><code>appstore-metadata.yml</code></td><td>manual (dry run option)</td><td>ubuntu-24.04</td><td>Listing pushed and verified by read-back</td></tr>
+<tr><td><code>prune-dev-certs.yml</code></td><td>manual (list or revoke)</td><td>ubuntu-24.04</td><td>Certificate count kept under Apple's limit</td></tr>
+</tbody></table></div>
+<p><b>Why the monthly iOS run?</b> TestFlight builds expire after 90 days; the keep-alive means testers always have a current build.</p>
+<p><b>Release helpers.</b> <code>scripts/Ship.ps1</code> (Windows PowerShell 5.1 safe: no <code>&amp;&amp;</code>, every step checks <code>$LASTEXITCODE</code>) commits, pushes and tags the next version. <code>npm run release:panel</code> opens a localhost page that shows missing secrets, runs the metadata push and tags releases through the signed-in <code>gh</code> CLI. <code>scripts/store-screenshots.mjs</code>, <code>appstore-metadata.mjs</code>, <code>play-upload.mjs</code>, <code>review-account.mjs</code> and <code>asc-app.mjs</code> automate the store chores. <code>plugins/with-play-manifest.js</code> is an Expo config plugin that survives <code>expo prebuild</code> regenerating <code>android/</code>.</p>
+
+<!-- 19 -->
+<h2 id="config"><span class="num">19</span>Configuration and secrets</h2>
+<div class="tbl"><table>
+<thead><tr><th>Item</th><th>Where</th><th>Secret?</th></tr></thead>
+<tbody>
+<tr><td><code>EXPO_PUBLIC_FIREBASE_*</code> (6 values)</td><td><code>.env</code>, inlined at build</td><td>No, public by design</td></tr>
+<tr><td><code>EXPO_PUBLIC_USE_EMULATOR</code>, <code>EXPO_PUBLIC_EMULATOR_HOST</code></td><td><code>.env</code> / <code>.env.local</code> (the seed writes it)</td><td>No</td></tr>
+<tr><td><code>EXPO_PUBLIC_COACH_NAME</code>, <code>EXPO_PUBLIC_PRIVACY_URL</code></td><td><code>.env</code></td><td>No; privacy link hidden until set</td></tr>
+<tr><td>Coach code</td><td>Owner only; SHA-256 in <code>config/coachCode</code> and <code>coachKeys</code></td><td><b>Yes</b></td></tr>
+<tr><td><code>ENV_FILE</code></td><td>GitHub secret: the whole <code>.env</code></td><td>Its absence is silent: a build without it cannot sign anyone in</td></tr>
+<tr><td><code>APPLE_TEAM_ID</code>, <code>ASC_KEY_ID</code>, <code>ASC_ISSUER_ID</code>, <code>ASC_KEY_P8</code></td><td>GitHub secrets</td><td><b>Yes</b>; key role must be App Manager or Admin</td></tr>
+<tr><td>Four <code>ANDROID_*</code> keystore secrets</td><td>GitHub secrets</td><td><b>Yes</b>; losing the keystore breaks in-place upgrades</td></tr>
+<tr><td>Play service account</td><td>GitHub secret</td><td><b>Yes</b></td></tr>
+<tr><td><code>REVIEW_EMAIL</code>, <code>REVIEW_PASSWORD</code></td><td>Local <code>.env</code>, values in an untracked owner file</td><td><b>Yes</b>; the script sets the password so it never drifts</td></tr>
+<tr><td>Sheets <code>TOKEN</code></td><td>Coach's Apps Script and <code>team/settings</code></td><td><b>Yes</b> (see risk R2)</td></tr>
+</tbody></table></div>
+<p>Identifiers: bundle id and package <code>com.genevatennis.app</code>, URL scheme <code>genevatennis</code>, version 1.0.0.</p>
+
+<!-- 20 -->
+<h2 id="limits"><span class="num">20</span>Capacity limits and hard caps</h2>
+<p>Like member capacities, each limit below is set deliberately under a platform ceiling so that failure is a clear, early denial instead of a confusing error.</p>
+<div class="tbl"><table>
+<thead><tr><th>Limit</th><th>Value</th><th>Platform ceiling it protects</th></tr></thead>
+<tbody>
+<tr><td>Worksheet HTML</td><td>about 900 KB</td><td>Firestore 1 MiB document</td></tr>
+<tr><td>Pose clip frames</td><td>180,000 chars</td><td>1 MiB document</td></tr>
+<tr><td>Sync batch</td><td>450 operations</td><td>500 writes per batch</td></tr>
+<tr><td>Point number</td><td>1 to 2000</td><td>Rule validation</td></tr>
+<tr><td>Alerts on a match</td><td>60</td><td>Document size</td></tr>
+<tr><td>Matches list query</td><td>150, newest first</td><td>Read cost and list speed</td></tr>
+<tr><td>Scheduled events per action</td><td>480</td><td>Batch size and runaway series</td></tr>
+<tr><td>Shared session audience</td><td>8 athletes</td><td>Rule cost (each athlete is a document read)</td></tr>
+<tr><td>Saved answers</td><td>200 keys</td><td>Rule validation</td></tr>
+<tr><td>Done-event memory</td><td>60</td><td>Prefs document size</td></tr>
+<tr><td>Trend alert mute</td><td>12 points</td><td>Panel readability</td></tr>
+<tr><td>Free tier</td><td>Firestore Spark daily read/write quotas</td><td>A full team is far inside it, but see R5</td></tr>
+</tbody></table></div>
+
+<!-- 21 -->
+<h2 id="risks"><span class="num">21</span>Known limits, risks and recommendations</h2>
+<p>As a co-founder read: the architecture is sound for one team and a zero budget. These are the places it would crack first, ranked by how much they matter.</p>
+<div class="tbl"><table>
+<thead><tr><th>#</th><th>Risk</th><th>Impact</th><th>Recommendation</th></tr></thead>
+<tbody>
+<tr><td>R1</td><td><b>ITA rule I.M.9</b> restricts "Player Analysis Technology" for in-match coaching</td><td>Live use in a dual match could be a violation</td><td>Get written PAC and ITA clearance before any live use; charter should be a designated coach. Practice and after-match use is unrestricted.</td></tr>
+<tr><td>R2</td><td>The Sheets token is stored in <code>team/settings</code>, which every member can read, because a student charting a match pushes rows with it</td><td>Any rostered player could create sheets in the coach's Drive</td><td>Accept it and rotate the token each season, or proxy pushes through the coach's phone only. A product decision, not a code fix.</td></tr>
+<tr><td>R3</td><td>MediaPipe runtime, pose models and fonts load from CDNs at runtime</td><td>Weak signal at the courts could stop the tracker before pose loads. This review did not confirm whether the WebView caches them between sessions</td><td>Verify offline behaviour on a phone in airplane mode after one online load. If it fails, bundle the models into the app.</td></tr>
+<tr><td>R4</td><td>No push notifications</td><td>Players only see messages when they open the app</td><td>Requires Cloud Functions on the Blaze plan. Per-thread mute already persists, ready for it. A Blaze project with a budget alert typically stays at or near zero for one team.</td></tr>
+<tr><td>R5</td><td>Locker read rule is open to any signed-in account</td><td>An uninvited sign-up can read the coach's training content</td><td>Gate on <code>isCoach() || isMember()</code>, the same membership record matches already use.</td></tr>
+<tr><td>R6</td><td>Store metadata still describes the parent and minor workflow</td><td>Review rejection or inaccurate listing</td><td>Rewrite <code>scripts/appstore-metadata.mjs</code> copy before the next submission.</td></tr>
+<tr><td>R7</td><td>Unread counts were removed as inaccurate</td><td>No unread signal</td><td>Add a <code>lastRead</code> pointer per user per thread plus a rules change.</td></tr>
+<tr><td>R8</td><td>Far-court accuracy is resolution limited</td><td>Coarser pace and spin, "close" line calls on the far side</td><td>Mount guidance (1x lens, 6 m or more back, pole clamp) and the planned learned ball detector on crops (WASB or BlurBall via onnxruntime-web WASM).</td></tr>
+<tr><td>R9</td><td>No real-camera end-to-end benchmark yet</td><td>Accuracy claims rest on simulation and one clip</td><td>Hand-chart one full match beside the fence phone and compare by point number and game, as <code>docs/MATCH-DATA.md</code> specifies.</td></tr>
+<tr><td>R10</td><td>Single owner holds the coach code, keystore and Apple account</td><td>Bus factor of one</td><td>Store keystore and code in a shared password manager with the head coach.</td></tr>
+<tr><td>R11</td><td>Web only: calendar session card nests a button inside a button</td><td>DOM warning; native unaffected</td><td>Low priority.</td></tr>
+</tbody></table></div>
+<h3>21.1 Upgrade path for the tracker (from <code>docs/RESEARCH.md</code>)</h3>
+<ol class="tight">
+<li>A learned ball detector on small crops where the flight says the ball must be, after fine-tuning on Geneva footage.</li>
+<li>Spin as an unknown in the online flight fit instead of an assumed topspin.</li>
+<li>The server's spoken score as an anchor (needs an on-device speech module; would reverse the current no-microphone stance, so it is a product decision).</li>
+<li>Sound for timing, only to sharpen hits the camera already saw.</li>
+</ol>
+
+<!-- 22 -->
+<h2 id="repo"><span class="num">22</span>Repository map</h2>
+<pre>app/                    expo-router screens (section 5.2)
+  _layout.tsx           SessionProvider + themed Stack
+  index.tsx             auth gate
+  (tabs)/               index (Messages), calendar, matches, builder (Workouts), locker, you
+  thread/[id].tsx       one conversation
+  match/                new, schedule, [id], sheets, track/[id]
+  workflow/[id].tsx     sandboxed WebView for worksheets and the tracker
+  train/[id].tsx        the workout timer
+  roster, athlete, schedule, practice-plan, sign-in, sign-up, delete-account
+src/
+  firebase.ts           app, auth, db init; emulator wiring
+  data.ts               every Firestore read/write outside matches
+  matches.ts            match, point, clip, team settings, connector POST
+  session.tsx           identity, role, consent, invite claiming
+  match/                sync.ts (MatchSync), Summary, Scoreboard, Trends, Export, PoseClip, form
+  tennis/               score, stats, trends, umpire, reconcile, sheets, xlsx (shared, pure)
+  rewards, schedule, period, notify, exporter, orientation, workflowBridge
+  theme.ts, ui.tsx      design tokens and components
+  worksheets.generated.ts   built-in worksheets (generated)
+tracker/                engine, vision, ballnet, flight, app, shell.html
+firebase/               firestore.rules, firebase.json, test/
+sheets-connector/       Code.gs + README (coach pastes once)
+scripts/                build, check, seed, release, store and brand tooling
+  worksheets/           match-tracker.html (generated) and worksheet sources
+plugins/                with-play-manifest.js (Expo config plugin)
+fastlane/               Fastfile: TestFlight upload only
+.github/workflows/      ci, build-check, android-apk, ios-testflight,
+                        testflight-when-ready, appstore-metadata, prune-dev-certs
+docs/                   START-HERE, SHIPPING, APP-STORE, MATCH-DATA, RESEARCH,
+                        DESIGN, WORKSHEETS, ARCHITECTURE.html (this file)
+types/                  ambient type shims (firebase-auth, assets)
+assets/, store/         icons, splash, store graphics</pre>
+
+<!-- 23 -->
+<h2 id="runbook"><span class="num">23</span>Runbook: everyday commands</h2>
+<div class="tbl"><table>
+<thead><tr><th>Task</th><th>Command</th></tr></thead>
+<tbody>
+<tr><td>Install</td><td><code>npm ci</code> (Node 22.13+; JDK 21+ for the emulator)</td></tr>
+<tr><td>Local backend</td><td><code>npm run emulators</code>, then once <code>npm run seed</code> (demo coach, two players, code GENEVA-DEMO)</td></tr>
+<tr><td>Run the app</td><td><code>npm start</code>, then i, a or w</td></tr>
+<tr><td>Coach and player side by side</td><td><code>npm run web:coach</code> (8081) and <code>npm run web:player</code> (8082); two ports are two login sessions</td></tr>
+<tr><td>Point at the cloud project</td><td><code>npm run use-cloud</code></td></tr>
+<tr><td>Set the coach code</td><td><code>npm run set-coach-code -- "&lt;long random code&gt;"</code></td></tr>
+<tr><td>Rebuild the tracker and worksheets</td><td><code>npm run tracker</code></td></tr>
+<tr><td>Rebuild the connector source</td><td><code>npm run connector</code></td></tr>
+<tr><td>Before pushing</td><td><code>npm run typecheck</code>, <code>npm run test:rules</code>, <code>npm run test:tennis</code></td></tr>
+<tr><td>Release</td><td><code>.\scripts\Ship.ps1</code> or <code>npm run release:panel</code></td></tr>
+<tr><td>Regenerate brand assets</td><td><code>npm run brand</code></td></tr>
+</tbody></table></div>
+
+<footer>
+Geneva Tennis solutions architecture. Sources: the repository at commit 0813b2c and its docs. Accuracy figures are the repository's own benches. Edit this file directly; it has no build step and no external dependencies.
+</footer>
+</div>
+<script>
+(function(){
+  var root=document.documentElement,btn=document.getElementById('themeBtn');
+  try{var s=localStorage.getItem('gt-arch-theme');if(s)root.setAttribute('data-theme',s);}catch(e){}
+  btn.addEventListener('click',function(){
+    var cur=root.getAttribute('data-theme')||(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light');
+    var next=cur==='dark'?'light':'dark';root.setAttribute('data-theme',next);
+    try{localStorage.setItem('gt-arch-theme',next);}catch(e){}
+  });
+})();
+</script>
+</body>
+</html>
