@@ -8,7 +8,7 @@
 <style>
 :root{
   --bg:#FBF7EE;--surface:#FFFFFF;--surface2:#F3EBDA;--ink:#232323;--muted:#5E5A52;
-  --line:#D9CDB4;--gold:#9A7414;--gold-fill:#C99A2C;--gold-soft:#F3E8CC;--blue:#1F5C99;
+  --line:#D9CDB4;--gold:#76570F;--gold-fill:#C99A2C;--gold-soft:#F3E8CC;--blue:#1F5C99;
   --blue-soft:#DCE8F5;--green:#256B3A;--green-soft:#DDF0E2;--red:#9B2C2C;--red-soft:#F8E1E1;
   --yellow:#6B6A00;--yellow-soft:#F1F5C8;--code:#F1EADB;
 }
@@ -29,14 +29,15 @@ html{scroll-behavior:smooth}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
 .wrap{max-width:1080px;margin:0 auto;padding:32px 16px 96px}
 header.hero{border-bottom:3px solid var(--gold-fill);padding-bottom:24px;margin-bottom:24px}
-.eyebrow{font-size:12px;letter-spacing:.6px;text-transform:uppercase;color:var(--gold);font-weight:700}
-h1{font-size:clamp(28px,5vw,44px);line-height:1.1;letter-spacing:-.5px;margin:6px 0 12px}
-h2{font-size:26px;letter-spacing:-.2px;margin:56px 0 8px;padding-top:8px;border-top:1px solid var(--line)}
+h1{font-size:clamp(28px,5vw,44px);line-height:1.1;letter-spacing:-.5px;margin:0 0 12px;text-wrap:balance}
+h2{text-wrap:balance;font-size:26px;letter-spacing:-.2px;margin:56px 0 8px;padding-top:8px;border-top:1px solid var(--line)}
 h2 .num{color:var(--gold);margin-right:10px}
-h3{font-size:19px;margin:28px 0 6px}
+h3{font-size:19px;margin:28px 0 6px;text-wrap:balance}
 h4{font-size:16px;margin:18px 0 4px}
-p{margin:8px 0 12px}
-.lede{font-size:18px;color:var(--muted);max-width:760px}
+p{margin:8px 0 12px;text-wrap:pretty}
+p,ul,ol,.eit,.warn,.ok,.lede,.meta{max-width:72ch}
+.lede{font-size:18px;color:var(--muted)}
+.meta{font-size:14px;color:var(--muted);margin:10px 0 14px}
 a{color:var(--blue)}
 code,kbd{font:13.5px/1.4 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;background:var(--code);padding:1px 5px;border-radius:4px;word-break:break-word}
 td:first-child>code:only-child{white-space:nowrap}
@@ -48,14 +49,15 @@ th{background:var(--surface2);font-weight:700}
 tbody tr:nth-child(even) td{background:color-mix(in srgb,var(--surface2) 40%,transparent)}
 .grid{display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));margin:14px 0}
 .card{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:14px 16px}
-.card h4{margin-top:0}
+.card h3.card-h{margin:0 0 4px;font-size:16px}
 .card p{margin:4px 0;font-size:14.5px}
-.eit{background:var(--gold-soft);border-left:4px solid var(--gold-fill);border-radius:6px;padding:12px 16px;margin:16px 0}
-.eit b.tag{display:block;font-size:12px;letter-spacing:.6px;text-transform:uppercase;color:var(--gold);margin-bottom:2px}
-.warn{background:var(--red-soft);border-left:4px solid var(--red);border-radius:6px;padding:12px 16px;margin:16px 0}
-.warn b.tag{display:block;font-size:12px;letter-spacing:.6px;text-transform:uppercase;color:var(--red);margin-bottom:2px}
-.ok{background:var(--green-soft);border-left:4px solid var(--green);border-radius:6px;padding:12px 16px;margin:16px 0}
-.ok b.tag{display:block;font-size:12px;letter-spacing:.6px;text-transform:uppercase;color:var(--green);margin-bottom:2px}
+.eit,.warn,.ok{border-radius:8px;padding:12px 16px;margin:16px 0;border:1px solid}
+.eit{background:var(--gold-soft);border-color:color-mix(in srgb,var(--gold-fill) 45%,transparent)}
+.warn{background:var(--red-soft);border-color:color-mix(in srgb,var(--red) 40%,transparent)}
+.ok{background:var(--green-soft);border-color:color-mix(in srgb,var(--green) 40%,transparent)}
+b.tag{font-weight:700;margin-right:6px}
+.eit b.tag{color:var(--gold)}.warn b.tag{color:var(--red)}.ok b.tag{color:var(--green)}
+b.tag::after{content:":"}
 nav.toc{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:14px 18px;margin:20px 0}
 nav.toc ol{columns:2 260px;margin:6px 0;padding-left:22px}
 nav.toc li{margin:2px 0;break-inside:avoid}
@@ -77,14 +79,27 @@ svg .ar-g{stroke:var(--gold-fill);stroke-width:2;fill:none;marker-end:url(#ahg)}
 svg .dash{stroke-dasharray:5 4}
 svg .zone{fill:none;stroke:var(--line);stroke-width:1.5;stroke-dasharray:6 5}
 .legend{display:flex;flex-wrap:wrap;gap:10px;font-size:13px;margin:6px 0}
+.theme-btn:focus-visible,a:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
 .theme-btn{float:right;background:var(--surface);color:var(--ink);border:1px solid var(--line);border-radius:999px;padding:6px 14px;font:inherit;font-size:13px;cursor:pointer}
 ul.tight li{margin:3px 0}
 .kv{display:grid;grid-template-columns:max-content 1fr;gap:4px 14px;font-size:14.5px}
 .kv dt{font-weight:700}
 .kv dd{margin:0}
 footer{margin-top:64px;color:var(--muted);font-size:13px;border-top:1px solid var(--line);padding-top:16px}
-@media (max-width:600px){h2{font-size:22px}.lede{font-size:16px}th,td{padding:6px}}
-@media print{.theme-btn{display:none}body{background:#fff;color:#000}h2{break-before:page}}
+@media (max-width:600px){.theme-btn{float:none;display:block;margin:0 0 14px}h2{font-size:22px}.lede{font-size:16px}th,td{padding:6px}}
+@media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+.summary{display:grid;grid-template-columns:max-content 1fr;gap:6px 16px;margin:12px 0 4px;max-width:100ch}
+.summary dt{font-weight:700;color:var(--gold)}
+.summary dd{margin:0}
+@media (max-width:600px){.summary{grid-template-columns:1fr}.summary dd{margin-bottom:8px}}
+@page{size:letter portrait;margin:0.6in}
+@media print{
+  :root,:root[data-theme="dark"]{--bg:#fff;--surface:#fff;--surface2:#F3EBDA;--ink:#111;--muted:#444;--line:#BBB;--gold:#6A4E0C;--gold-soft:#F7EFDA;--blue:#1F4F86;--blue-soft:#E3ECF6;--green:#1E5A30;--green-soft:#E3F2E7;--red:#8A2222;--red-soft:#F8E6E6;--yellow:#4F4E00;--yellow-soft:#F3F6D6;--code:#F2EEE4}
+  .theme-btn{display:none}
+  h2,h3{break-after:avoid}
+  figure,tr,.eit,.warn,.ok,.summary{break-inside:avoid}
+  .wrap{max-width:none;padding:0}
+}
 </style>
 </head>
 <body>
@@ -99,9 +114,9 @@ footer{margin-top:64px;color:var(--muted);font-size:13px;border-top:1px solid va
 
 <header class="hero">
   <button class="theme-btn" id="themeBtn" type="button">Toggle theme</button>
-  <div class="eyebrow">Solutions architecture &middot; October 2026</div>
   <h1>Geneva Tennis, from the fence camera to the coach's spreadsheet</h1>
   <p class="lede">A complete map of the Geneva College tennis team app: every component, where it runs, what it trusts, how data moves, how it is tested, and how it ships. Written so an engineer in training can follow it without a software background, using structural engineering analogies where they help.</p>
+  <p class="meta">Solutions architecture, October 2026. Verified against the source at commit <code>0813b2c</code>.</p>
   <div class="legend">
     <span class="pill p-app">On the phone</span>
     <span class="pill p-cloud">Google cloud (Firebase)</span>
@@ -109,6 +124,18 @@ footer{margin-top:64px;color:var(--muted);font-size:13px;border-top:1px solid va
     <span class="pill p-ext">Third party or coach-owned</span>
   </div>
 </header>
+
+<section aria-labelledby="fiveMin">
+<h2 id="fiveMin" style="border-top:0;margin-top:8px;padding-top:0">In five minutes</h2>
+<dl class="summary">
+<dt>What it is</dt><dd>One React Native codebase that ships the Geneva tennis team app to iPhone, Android and the browser: messaging, calendar, workouts, worksheets, and a match tracker.</dd>
+<dt>Where it runs</dt><dd>On the phone, talking straight to Google's Firebase. There is no server of our own and nothing to keep running.</dd>
+<dt>What protects data</dt><dd>One file, <code>firebase/firestore.rules</code>, checked by Google on every read and write, and pinned by 97 tests. The app's own checks are courtesy, not security.</dd>
+<dt>The flagship</dt><dd>A phone on the back fence follows the ball and both players, works out the score with a probability model, and keeps the coach's spreadsheet within 3 points of live. Every number is an estimate and says so.</dd>
+<dt>How it ships</dt><dd>Pushing a version tag builds the Android APK and the iOS TestFlight build on free GitHub runners. No Mac needed.</dd>
+<dt>Decisions waiting</dt><dd>League clearance before live in-match use (R1), who may hold the Sheets token (R2), and closing the Locker to non-members (R5). See section 22.</dd>
+</dl>
+</section>
 
 <nav class="toc" aria-label="Contents">
   <b>Contents</b>
@@ -145,6 +172,8 @@ footer{margin-top:64px;color:var(--muted);font-size:13px;border-top:1px solid va
 <p>Each section starts with what the piece is for, then how it works, then the numbers that bound it. Gold boxes translate software ideas into structural terms. Red boxes are risks. Green boxes are guarantees the system actually enforces.</p>
 <div class="eit"><b class="tag">EIT translation</b>Think of the app as a building. <b>Firebase</b> is the foundation and the soil report rolled into one: Google owns it and we design to its capacities. The <b>security rules</b> are the building code, checked by an inspector (Google's servers) on every single load, no matter who built the framing. The <b>app on the phone</b> is the superstructure: it can be any shape, but it cannot change the code. The <b>tests</b> are the load tests, and <b>CI</b> is the inspection that must pass before anything is occupied.</div>
 <p><b>Scope.</b> This covers everything in the <code>geneva-tennis-app</code> repository: the Expo app (iOS, Android, web), the Firebase backend and its rules, the in-browser match tracker, the shared tennis library, the Google Sheets connector, all scripts, and all six GitHub Actions workflows.</p>
+<h3>1.1 Keeping this document true</h3>
+<p>An architecture document starts going stale with the first commit after it is written, and nothing flags the drift until someone acts on a wrong fact. Update this file in the same pull request whenever one of these changes: <code>firestore.rules</code>, a Firestore collection or its fields, a GitHub workflow or secret, a <code>ponytail:</code> note, or a cap in section 20. Then move the commit in the header to the one you verified against.</p>
 <p><b>Assumptions stated.</b> Facts here come from the source and the repo's own docs (<code>README.md</code>, <code>PRODUCT.md</code>, <code>docs/*.md</code>). Accuracy figures are the repo's own bench results, not independent measurements. Nothing about the live Firebase project beyond what the docs record was inspected.</p>
 
 <!-- 2 -->
@@ -229,10 +258,10 @@ footer{margin-top:64px;color:var(--muted);font-size:13px;border-top:1px solid va
 </figure>
 
 <div class="grid">
-  <div class="card"><h4>What it does</h4><p>Coach to player messaging, a practice calendar, a workout builder, a Locker of HTML worksheets, streaks and celebrations, a roster, and a live match tracker with stats and spreadsheet export.</p></div>
-  <div class="card"><h4>Who uses it</h4><p>Head and assistant coaches; student charters running the tracker; players (all 18+) reading their own matches and messages. There is no parent role.</p></div>
-  <div class="card"><h4>What it costs to run</h4><p>Firebase free (Spark) tier, free GitHub runners because the repo is public, a free Apps Script in the coach's account. The only paid item is the Apple developer account.</p></div>
-  <div class="card"><h4>The architectural bet</h4><p>No custom server. Every rule that matters is a Firestore Security Rule, so a modified client gets the same answer as the real one. This keeps cost at zero and the attack surface small, at the price of no server-side jobs (no push notifications).</p></div>
+  <div class="card"><h3 class="card-h">What it does</h3><p>Coach to player messaging, a practice calendar, a workout builder, a Locker of HTML worksheets, streaks and celebrations, a roster, and a live match tracker with stats and spreadsheet export.</p></div>
+  <div class="card"><h3 class="card-h">Who uses it</h3><p>Head and assistant coaches; student charters running the tracker; players (all 18+) reading their own matches and messages. There is no parent role.</p></div>
+  <div class="card"><h3 class="card-h">What it costs to run</h3><p>Firebase free (Spark) tier, free GitHub runners because the repo is public, a free Apps Script in the coach's account. Paid items: the Apple Developer Program membership (annual) and, once the app is listed on Google Play, the one-time Play Console registration.</p></div>
+  <div class="card"><h3 class="card-h">The architectural bet</h3><p>No custom server. Every rule that matters is a Firestore Security Rule, so a modified client gets the same answer as the real one. This keeps cost at zero and the attack surface small, at the price of no server-side jobs (no push notifications).</p></div>
 </div>
 
 <!-- 3 -->
@@ -253,6 +282,14 @@ footer{margin-top:64px;color:var(--muted);font-size:13px;border-top:1px solid va
 <tr><td>Levenberg-Marquardt</td><td>A least-squares fit that finds the ball trajectory best matching the pixels.</td><td>Fitting a best-fit curve to survey shots, weighting out the bad ones.</td></tr>
 <tr><td>Hidden Markov model (HMM), Viterbi</td><td>A way to find the most likely sequence of hidden states (the true score) from noisy observations (camera events).</td><td>Back-calculating the most likely load history from imperfect gauge readings, constrained by known physics.</td></tr>
 <tr><td>CI (continuous integration)</td><td>Automated tests that run on every push.</td><td>Mandatory inspection before each pour.</td></tr>
+<tr><td>ITA, PAC</td><td>Intercollegiate Tennis Association (sets college rules) and the Presidents' Athletic Conference (Geneva's conference).</td><td>The governing code bodies.</td></tr>
+<tr><td>No-ad scoring</td><td>At deuce, the next point wins the game; the receiver picks the side.</td><td>A tie-breaker clause in the spec.</td></tr>
+<tr><td>Magnus effect</td><td>Spin bends a ball's path (topspin dives). The flight fit includes it, alongside drag.</td><td>A secondary load case you cannot ignore at high speed.</td></tr>
+<tr><td>Posterior, confidence (<code>conf</code>)</td><td>The model's probability, after seeing the evidence, that a point went the way it says. Under 0.9 asks a person.</td><td>A reliability index on a member check.</td></tr>
+<tr><td>Denormalise</td><td>Copy a summary onto a parent record so a list can show it without reading every child.</td><td>A summary table on the cover sheet so nobody flips to every detail.</td></tr>
+<tr><td>Upsert</td><td>Write a row if new, overwrite it if it exists, matched by a key (here the point number).</td><td>Revising a sheet in place rather than issuing a duplicate.</td></tr>
+<tr><td>CORS preflight</td><td>A permission check browsers send before some cross-site requests. Apps Script cannot answer it, so the tracker sends plain text to avoid it.</td><td>A pre-submittal meeting the other office does not hold.</td></tr>
+<tr><td><code>expo prebuild</code>, config plugin</td><td>Prebuild regenerates the native iOS and Android projects from <code>app.json</code>; a config plugin is the only edit that survives it.</td><td>Edits must go in the model, not the plotted sheet.</td></tr>
 <tr><td>APK / IPA / TestFlight</td><td>The Android install file / the iOS install file / Apple's beta-distribution service.</td><td>Issued-for-construction drawing sets per jurisdiction.</td></tr>
 </tbody></table></div>
 
@@ -500,6 +537,19 @@ footer{margin-top:64px;color:var(--muted);font-size:13px;border-top:1px solid va
 <tr><td>Camera footage privacy</td><td>Analysed on the phone; nothing uploaded but numbers and pose keyframes; no microphone</td></tr>
 </tbody></table></div>
 
+<h3>9.2 One-way doors</h3>
+<p>Most mistakes in this system can be undone. These cannot, or cannot from the app, so each needs a pause before acting.</p>
+<div class="tbl"><table>
+<thead><tr><th>Action</th><th>Why it is one-way</th><th>Guard</th></tr></thead>
+<tbody>
+<tr><td>Sending a message</td><td>Rules forbid edits and deletes, for everyone</td><td>By design: the permanent record is a product guarantee</td></tr>
+<tr><td>Claiming coach access</td><td>No client may delete a <code>coaches</code> document. Rotating the code with <code>set-coach-code</code> deletes the old key but coaches already claimed keep the role</td><td>Removing a coach takes the Firebase console. Hand the code out in person only</td></tr>
+<tr><td>Losing the Android upload keystore</td><td>Installed apps can no longer be upgraded in place</td><td>Keep a second copy with a second keyholder (R10)</td></tr>
+<tr><td>Deleting an account</td><td>Auth user and prefs are gone; messages and the athlete record stay</td><td>Password asked again before the delete</td></tr>
+<tr><td>Deleting a match</td><td>Points and clips go with it; there is no trash</td><td>Coach or the match's creator only. Export the .xlsx first if in doubt</td></tr>
+</tbody></table></div>
+<p>The coach code itself has a further property worth knowing: a guess is checked by the rules with no rate limit, so the code must be long and random (a password manager's 20 characters), never a team slogan.</p>
+
 <!-- 10 -->
 <h2 id="flows"><span class="num">10</span>Load paths: the key data flows</h2>
 <h3>10.1 Sending a message</h3>
@@ -559,9 +609,9 @@ footer{margin-top:64px;color:var(--muted);font-size:13px;border-top:1px solid va
 <h3>11.1 Packaging: one page, three uses</h3>
 <p><code>scripts/build-tracker.mjs</code> concatenates <code>src/tennis/*.js</code> and <code>tracker/*.js</code> into one self-contained file, <code>scripts/worksheets/match-tracker.html</code>. ES module syntax is stripped, which is why every shared file prefixes its private helpers (<code>_sc_</code>, <code>_st_</code>) to avoid name collisions in one scope. <code>npm run worksheets</code> then bakes the page into <code>src/worksheets.generated.ts</code> so it ships inside the binary and works offline on first launch.</p>
 <div class="grid">
-<div class="card"><h4>In the app</h4><p><code>app/match/track/[id].tsx</code> hosts it full screen, keeps the phone awake, injects <code>__gtInit</code> with the match and saved points, and relays every <code>gt:*</code> message to <code>MatchSync</code>.</p></div>
-<div class="card"><h4>In the Locker</h4><p>The same page as a built-in worksheet. It marks no <code>data-k</code> fields, so the bridge reports zero and the Save button hides itself.</p></div>
-<div class="card"><h4>In a browser</h4><p>No <code>ReactNativeWebView</code>, so the page stores the match in localStorage, downloads files with Blob links, uses <code>mailto:</code> and posts straight to the Sheets connector. "Watch the demo match" runs the whole pipeline on a simulated match.</p></div>
+<div class="card"><h3 class="card-h">In the app</h3><p><code>app/match/track/[id].tsx</code> hosts it full screen, keeps the phone awake, injects <code>__gtInit</code> with the match and saved points, and relays every <code>gt:*</code> message to <code>MatchSync</code>.</p></div>
+<div class="card"><h3 class="card-h">In the Locker</h3><p>The same page as a built-in worksheet. It marks no <code>data-k</code> fields, so the bridge reports zero and the Save button hides itself.</p></div>
+<div class="card"><h3 class="card-h">In a browser</h3><p>No <code>ReactNativeWebView</code>, so the page stores the match in localStorage, downloads files with Blob links, uses <code>mailto:</code> and posts straight to the Sheets connector. "Watch the demo match" runs the whole pipeline on a simulated match.</p></div>
 </div>
 <h3>11.2 Modules</h3>
 <div class="tbl"><table>
@@ -773,7 +823,7 @@ footer{margin-top:64px;color:var(--muted);font-size:13px;border-top:1px solid va
 <tr><td>Saved answers</td><td>200 keys</td><td>Rule validation</td></tr>
 <tr><td>Done-event memory</td><td>60</td><td>Prefs document size</td></tr>
 <tr><td>Trend alert mute</td><td>12 points</td><td>Panel readability</td></tr>
-<tr><td>Free tier</td><td>Firestore Spark daily read/write quotas</td><td>A full team is far inside it, but see R5</td></tr>
+<tr><td>Free tier</td><td>Firestore Spark daily read/write quotas</td><td>A full team is far inside it; no risk listed</td></tr>
 </tbody></table></div>
 
 <!-- 21 -->
